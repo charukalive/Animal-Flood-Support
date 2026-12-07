@@ -41,7 +41,6 @@
       }
     }
     </script>
-    <script src="./config.js"></script>
 
     <style>
         body { font-family: 'Inter', sans-serif; }
@@ -89,21 +88,26 @@
         } from 'https://www.gstatic.com/firebasejs/11.0.2/firebase-storage.js';
 
         // --- Config ---
-        const appConfig = window.ANIMAL_FLOOD_CONFIG;
-        const firebaseConfig = appConfig && appConfig.firebase;
-        const requiredFirebaseConfig = ['apiKey', 'authDomain', 'projectId', 'storageBucket', 'messagingSenderId', 'appId'];
-        if (!firebaseConfig || requiredFirebaseConfig.some(key => !firebaseConfig[key])) {
-            document.getElementById('root').innerHTML = '<div class="max-w-xl mx-auto mt-12 p-6 bg-white rounded-xl shadow text-slate-800"><h1 class="text-xl font-bold mb-2">App configuration required</h1><p>Copy config.example.js to config.js, add your Firebase web configuration, and reload this page.</p></div>';
-            throw new Error('Missing Firebase configuration. See README.md.');
-        }
+        const getFirebaseConfig = () => {
+            return {
+                apiKey: "AIzaSyBXNBc_7ny-qOG-TBK9DtQr1nZHNdkr_TI",
+                authDomain: "baw-baw-4b41b.firebaseapp.com",
+                projectId: "baw-baw-4b41b",
+                storageBucket: "baw-baw-4b41b.firebasestorage.app",
+                messagingSenderId: "922917528145",
+                appId: "1:922917528145:web:6b5067cefd1e80b6030e70"
+            };
+        };
 
+        const firebaseConfig = getFirebaseConfig();
         const app = initializeApp(firebaseConfig);
         const auth = getAuth(app);
         const db = getFirestore(app);
         const storage = getStorage(app);
         
         const appId = 'animal-rescue-2025-live-production'; 
-        const GOOGLE_MAPS_API_KEY = appConfig.googleMapsApiKey || '';
+        const ADMIN_PASS = "Yessir123";
+        const GOOGLE_MAPS_API_KEY = "AIzaSyC6-JCHRYNlhFNafRJJ2sgITUqfGP6JDAs";
 
         // --- Constants ---
         const PROVINCES = {
@@ -191,7 +195,7 @@
                 actionsTitle: "Rescue Operations Log",
                 analysisTitle: "Situation Dashboard",
                 buttons: { edit: "Edit", delete: "Delete", whatsapp: "WhatsApp", gmaps: "GPS Map", linkMap: "Link", fbBtn: "Post", share: "SHARE", viewInfo: "View Full Details", unlink: "Unlink" },
-                prompts: { adminDisabled: "Admin actions are temporarily disabled.", deleteConfirm: "Are you sure you want to DELETE?" },
+                prompts: { password: "Enter Admin Password:", wrongPass: "Incorrect Password!", deleteConfirm: "Are you sure you want to DELETE?" },
                 stats: { total: "Total Requests", pending: "Pending Rescue", resolved: "Animals Saved", provinceChart: "Impact by Province", districtChart: "Impact by District", cityChart: "Impact by City", animalChart: "Animals at Risk" },
                 districts: DISTRICTS_LIST.reduce((acc, d) => ({...acc, [d]: d}), {}),
                 emergency: EMERGENCY_KEYS.reduce((acc, e) => ({...acc, [e]: e}), {}),
@@ -227,7 +231,7 @@
                 actionsTitle: "මුදාගැනීමේ මෙහෙයුම් වාර්තාව",
                 analysisTitle: "තත්ව සාරාංශය",
                 buttons: { edit: "සංස්කරණය", delete: "මකන්න", whatsapp: "WhatsApp", gmaps: "සිතියම", linkMap: "සබැඳිය", fbBtn: "පෝස්ට්", share: "බෙදාගන්න", viewInfo: "සම්පූර්ණ විස්තර", unlink: "වෙන් කරන්න" },
-                prompts: { adminDisabled: "පරිපාලක ක්‍රියාකාරකම් තාවකාලිකව අක්‍රිය කර ඇත.", deleteConfirm: "මැකීමට අවශ්‍ය බව විශ්වාසද?" },
+                prompts: { password: "මුරපදය ඇතුළත් කරන්න:", wrongPass: "මුරපදය වැරදියි!", deleteConfirm: "මැකීමට අවශ්‍ය බව විශ්වාසද?" },
                 stats: { total: "මුළු ඉල්ලීම්", pending: "බේරාගැනීමට ඇති", resolved: "බේරාගත් සතුන්", districtChart: "දිස්ත්‍රික්ක අනුව බලපෑම", cityChart: "නගර අනුව බලපෑම", animalChart: "අවදානමට ලක්වූ සතුන්" },
                 districts: { "Colombo": "කොළඹ", "Gampaha": "ගම්පහ", "Kalutara": "කළුතර", "Kandy": "මහනුවර", "Matale": "මාතලේ", "Nuwara Eliya": "නුවරඑළිය", "Galle": "ගාල්ල", "Matara": "මාතර", "Hambantota": "හම්බන්තොට", "Jaffna": "යාපනය", "Kilinochchi": "කිලිනොච්චි", "Mannar": "මන්නාරම", "Vavuniya": "වවුනියාව", "Mullaitivu": "මුලතිව්", "Batticaloa": "මඩකලපුව", "Ampara": "අම්පාර", "Trincomalee": "ත්‍රිකුණාමලය", "Kurunegala": "කුරුණෑගල", "Puttalam": "පුත්තලම", "Anuradhapura": "අනුරාධපුරය", "Polonnaruwa": "පොළොන්නරුව", "Badulla": "බදුල්ල", "Moneragala": "මොණරාගල", "Ratnapura": "රත්නපුර", "Kegalle": "කෑගල්ල" },
                 emergency: { "Trapped by Flood": "ගංවතුරට හසු වී", "Stranded on Roof": "වහලය මත සිරවී", "Injured / Critical": "තුවාල වූ / අසාධ්‍ය", "Starving / No Food": "ආහාර නොමැත", "Displaced": "අවතැන් වූ", "Medical Emergency": "හදිසි වෛද්‍ය අවශ්‍යතා" },
@@ -263,7 +267,7 @@
                 actionsTitle: "மீட்பு நடவடிக்கை பதிவு",
                 analysisTitle: "சூழ்நிலை பலகை",
                 buttons: { edit: "திருத்து", delete: "நீக்கு", whatsapp: "WhatsApp", gmaps: "வரைபடம்", linkMap: "இணைப்பு", fbBtn: "பதிவு", share: "பகிர்", viewInfo: "முழு விவரங்கள்", unlink: "இணைப்பை நீக்கு" },
-                prompts: { adminDisabled: "நிர்வாகச் செயல்கள் தற்காலிகமாக முடக்கப்பட்டுள்ளன.", deleteConfirm: "இதை நீக்க விரும்புகிறீர்களா?" },
+                prompts: { password: "கடவுச்சொல்லை உள்ளிடவும்:", wrongPass: "கடவுச்சொல் தவறு!", deleteConfirm: "இதை நீக்க விரும்புகிறீர்களா?" },
                 stats: { total: "மொத்த கோரிக்கைகள்", pending: "மீட்கப்பட வேண்டியவை", resolved: "மீட்கப்பட்ட விலங்குகள்", districtChart: "மாவட்டம் வாரியாக", cityChart: "நகரம் வாரியாக", animalChart: "விலங்கு வகை" },
                 districts: { "Colombo": "கொழும்பு", "Gampaha": "கம்பஹா", "Kalutara": "களுத்துறை", "Kandy": "கண்டி", "Matale": "மாத்தளை", "Nuwara Eliya": "நுவரெலியா", "Galle": "காலி", "Matara": "மாத்தறை", "Hambantota": "அம்பாந்தோட்டை", "Jaffna": "யாழ்ப்பாணம்", "Kilinochchi": "கிளிநொச்சி", "Mannar": "மன்னார்", "Vavuniya": "வவுனியா", "Mullaitivu": "முல்லைத்தீவு", "Batticaloa": "மட்டக்களப்பு", "Ampara": "அம்பாறை", "Trincomalee": "திருகோணமலை", "Kurunegala": "குருநாகல்", "Puttalam": "புத்தளம்", "Anuradhapura": "அனுராதபுரம்", "Polonnaruwa": "பொலன்னறுவை", "Badulla": "பதுளை", "Moneragala": "மொனராகலை", "Ratnapura": "இரத்தினபுரி", "Kegalle": "கேகாலை" },
                 emergency: { "Trapped by Flood": "வெள்ளத்தில் சிக்கியது", "Stranded on Roof": "கூரை மீது சிக்கியது", "Injured / Critical": "காயமடைந்தது / ஆபத்து", "Starving / No Food": "உணவு இல்லை", "Displaced": "இடம்பெயர்ந்த", "Medical Emergency": "மருத்துவ அவசரம்" },
@@ -276,7 +280,6 @@
         const useGoogleMaps = (apiKey) => {
             const [loaded, setLoaded] = useState(false);
             useEffect(() => {
-                if (!apiKey) return;
                 if (window.google && window.google.maps) { setLoaded(true); return; }
                 window.initMap = () => setLoaded(true);
                 if (document.getElementById('google-maps-script')) return;
@@ -460,8 +463,6 @@
             const t = TRANSLATIONS[lang];
             const isLoaded = useGoogleMaps(GOOGLE_MAPS_API_KEY);
             const [loadTimeout, setLoadTimeout] = useState(false);
-
-            if (!GOOGLE_MAPS_API_KEY) return <div className="flex items-center justify-center h-64 bg-slate-100 dark:bg-slate-800 rounded-xl text-slate-500">Map unavailable: configure a Maps browser key in config.js.</div>;
 
             useEffect(() => {
                 if(!isLoaded) {
@@ -984,13 +985,13 @@
                 return { rootRequests: root, childMap: map };
             }, [requests]);
 
-            const checkAdminActions = () => { alert(t.prompts.adminDisabled); return false; };
-            const handleSubmitRequest = async (formData) => { if (!user || (editData && !checkAdminActions())) return; setIsSubmitting(true); try { if (editData) { await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'rescue_requests', editData.id), { ...formData, updatedAt: serverTimestamp() }); alert("Updated!"); setEditData(null); setActiveTab('feed'); } else { await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'rescue_requests'), { ...formData, userId: user.uid, status: 'pending', timestamp: serverTimestamp() }); alert("SOS Sent!"); setActiveTab('feed'); } } catch (error) { console.error("Error:", error); alert("Failed."); } finally { setIsSubmitting(false); } };
+            const checkPassword = () => { const pass = prompt(t.prompts.password); if (pass === ADMIN_PASS) return true; alert(t.prompts.wrongPass); return false; };
+            const handleSubmitRequest = async (formData) => { if (!user) return; setIsSubmitting(true); try { if (editData) { await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'rescue_requests', editData.id), { ...formData, updatedAt: serverTimestamp() }); alert("Updated!"); setEditData(null); setActiveTab('feed'); } else { await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'rescue_requests'), { ...formData, userId: user.uid, status: 'pending', timestamp: serverTimestamp() }); alert("SOS Sent!"); setActiveTab('feed'); } } catch (error) { console.error("Error:", error); alert("Failed."); } finally { setIsSubmitting(false); } };
             
             // REFACTORED: General Status Update Handler for Toggle
             const handleStatusUpdate = async (docId, newStatus) => {
                 if (!user) return;
-                if (!checkAdminActions()) return;
+                if (!checkPassword()) return;
                 try {
                     await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'rescue_requests', docId), {
                         status: newStatus,
@@ -1002,11 +1003,11 @@
 
             const handleMarkResolved = (docId) => handleStatusUpdate(docId, 'resolved');
 
-            const handleDelete = async (docId) => { if (!user || !checkAdminActions() || !confirm(t.prompts.deleteConfirm)) return; try { await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'rescue_requests', docId)); } catch (error) { alert("Failed."); } };
-            const handleEdit = (req) => { if (!checkAdminActions()) return; setEditData(req); setActiveTab('report'); window.scrollTo({ top: 0, behavior: 'smooth' }); };
+            const handleDelete = async (docId) => { if (!user || !checkPassword() || !confirm(t.prompts.deleteConfirm)) return; try { await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'rescue_requests', docId)); } catch (error) { alert("Failed."); } };
+            const handleEdit = (req) => { if (!checkPassword()) return; setEditData(req); setActiveTab('report'); window.scrollTo({ top: 0, behavior: 'smooth' }); };
             
             const handleUnlink = async (childId) => {
-                if (!checkAdminActions()) return;
+                if (!checkPassword()) return;
                 try {
                     await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'rescue_requests', childId), { parentId: '' });
                     alert("Unlinked successfully!");
