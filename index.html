@@ -1,0 +1,1269 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Animal Rescue SOS - Sri Lanka 2025</title>
+    
+    <!-- Social Meta Tags -->
+    <meta property="og:title" content="Animal Rescue SOS - Sri Lanka Flood 2025">
+    <meta property="og:description" content="Urgent: Report trapped animals and view real-time rescue maps. Powered by Baw Baw Animal Welfare.">
+    <meta property="og:image" content="https://firebasestorage.googleapis.com/v0/b/baw-baw-4b41b.firebasestorage.app/o/ba.jpg?alt=media">
+    <meta property="og:url" content="https://animalflood.support/">
+    <meta property="og:type" content="website">
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        slate: { 750: '#293548', 850: '#172033' }
+                    }
+                }
+            }
+        }
+    </script>
+    
+    <!-- Babel for JSX -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    
+    <!-- Import Map -->
+    <script type="importmap">
+    {
+      "imports": {
+        "react": "https://esm.sh/react@18.2.0",
+        "react-dom/client": "https://esm.sh/react-dom@18.2.0/client",
+        "lucide-react": "https://esm.sh/lucide-react@0.263.1",
+        "recharts": "https://esm.sh/recharts@2.12.7"
+      }
+    }
+    </script>
+    <script src="./config.js"></script>
+
+    <style>
+        body { font-family: 'Inter', sans-serif; }
+        .animate-in { animation: fadeIn 0.5s ease-out; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        /* Map container height */
+        #map-container { height: 60vh; width: 100%; border-radius: 0.75rem; min-height: 300px; background-color: #e2e8f0; }
+        .modal-overlay { background-color: rgba(0, 0, 0, 0.5); }
+        /* Hide scrollbar for nav */
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+        
+        /* Language Fonts */
+        .font-si { font-family: 'Noto Sans Sinhala', sans-serif; }
+        .font-ta { font-family: 'Noto Sans Tamil', sans-serif; }
+    </style>
+    <!-- Google Fonts for Sinhala/Tamil -->
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Sinhala:wght@400;700&family=Noto+Sans+Tamil:wght@400;700&display=swap" rel="stylesheet">
+</head>
+<body class="bg-slate-100 dark:bg-slate-900 min-h-screen pb-24 transition-colors duration-300">
+
+    <div id="root"></div>
+
+    <script type="text/babel" data-type="module">
+        import React, { useState, useEffect, useMemo, useRef } from 'react';
+        import { createRoot } from 'react-dom/client';
+        import { 
+            AlertTriangle, MapPin, Phone, Activity, CheckCircle, Clock, Filter, 
+            Heart, Droplets, Navigation, Dog, Cat, Bird, Menu, X, Globe, Map as MapIcon, ClipboardList,
+            MessageCircle, Trash2, Edit, ExternalLink, Plus, Facebook, Share2, BarChart2, WifiOff, Shield, Search, Info,
+            Moon, Sun, Link as LinkIcon, Copy, Unlink, Users, Milk, Egg, Tent, Footprints, Droplet, HelpCircle
+        } from 'lucide-react';
+
+        // --- Firebase Imports ---
+        import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js';
+        import { 
+            getFirestore, collection, addDoc, onSnapshot, doc, updateDoc, deleteDoc,
+            serverTimestamp, query, orderBy 
+        } from 'https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js';
+        import { 
+            getAuth, signInAnonymously, onAuthStateChanged, signInWithCustomToken 
+        } from 'https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js';
+        import { 
+            getStorage, ref, getDownloadURL 
+        } from 'https://www.gstatic.com/firebasejs/11.0.2/firebase-storage.js';
+
+        // --- Config ---
+        const appConfig = window.ANIMAL_FLOOD_CONFIG;
+        const firebaseConfig = appConfig && appConfig.firebase;
+        const requiredFirebaseConfig = ['apiKey', 'authDomain', 'projectId', 'storageBucket', 'messagingSenderId', 'appId'];
+        if (!firebaseConfig || requiredFirebaseConfig.some(key => !firebaseConfig[key])) {
+            document.getElementById('root').innerHTML = '<div class="max-w-xl mx-auto mt-12 p-6 bg-white rounded-xl shadow text-slate-800"><h1 class="text-xl font-bold mb-2">App configuration required</h1><p>Copy config.example.js to config.js, add your Firebase web configuration, and reload this page.</p></div>';
+            throw new Error('Missing Firebase configuration. See README.md.');
+        }
+
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const db = getFirestore(app);
+        const storage = getStorage(app);
+        
+        const appId = 'animal-rescue-2025-live-production'; 
+        const GOOGLE_MAPS_API_KEY = appConfig.googleMapsApiKey || '';
+
+        // --- Constants ---
+        const PROVINCES = {
+            "Western": ["Colombo", "Gampaha", "Kalutara"],
+            "Central": ["Kandy", "Matale", "Nuwara Eliya"],
+            "Southern": ["Galle", "Matara", "Hambantota"],
+            "Northern": ["Jaffna", "Kilinochchi", "Mannar", "Vavuniya", "Mullaitivu"],
+            "Eastern": ["Batticaloa", "Ampara", "Trincomalee"],
+            "North Western": ["Kurunegala", "Puttalam"],
+            "North Central": ["Anuradhapura", "Polonnaruwa"],
+            "Uva": ["Badulla", "Moneragala"],
+            "Sabaragamuwa": ["Ratnapura", "Kegalle"]
+        };
+        const DISTRICTS_LIST = Object.values(PROVINCES).flat();
+
+        const getProvince = (district) => {
+            for (const [prov, dists] of Object.entries(PROVINCES)) {
+                if (dists.includes(district)) return prov;
+            }
+            return 'Other';
+        };
+
+        const CITIES_BY_DISTRICT = {
+            "Colombo": ["Colombo 1-15", "Dehiwala", "Mount Lavinia", "Moratuwa", "Sri Jayawardenepura Kotte", "Battaramulla", "Maharagama", "Boralesgamuwa", "Kolonnawa", "Kotikawatta", "Mulleriyawa", "Kaduwela", "Avissawella", "Homagama", "Padukka", "Kesbewa", "Piliyandala"],
+            "Gampaha": ["Gampaha", "Negombo", "Katunayake", "Seeduwa", "Wattala", "Ja-Ela", "Kelaniya", "Peliyagoda", "Minuwangoda", "Mirigama", "Divulapitiya", "Attanagalla", "Dompe", "Mahara", "Biyagama"],
+            "Kalutara": ["Kalutara", "Panadura", "Horana", "Beruwala", "Aluthgama", "Matugama", "Bandaragama", "Agalawatta", "Bulathsinhala", "Dodangoda", "Ingiriya", "Millaniya", "Walallavita"],
+            "Kandy": ["Kandy City", "Peradeniya", "Gampola", "Nawalapitiya", "Katugastota", "Teldeniya", "Digana", "Kundasale", "Akurana", "Galagedara", "Kadugannawa", "Wattegama", "Pilimathalawa"],
+            "Matale": ["Matale", "Dambulla", "Sigiriya", "Galewela", "Ukuwela", "Rattota", "Yatawatta", "Naula"],
+            "Nuwara Eliya": ["Nuwara Eliya", "Hatton", "Talawakele", "Nanu Oya", "Ragala", "Walapane", "Hanguranketha", "Kothmale", "Ginigathena"],
+            "Galle": ["Galle Fort", "Hikkaduwa", "Ambalangoda", "Elpitiya", "Karapitiya", "Baddegama", "Bentota", "Balapitiya", "Karandeniya", "Nagoda", "Neluwa", "Thawalama", "Yakkalamulla"],
+            "Matara": ["Matara City", "Weligama", "Dikwella", "Hakmana", "Akuressa", "Kamburupitiya", "Deniyaya", "Gandara", "Kekanadura"],
+            "Hambantota": ["Hambantota", "Tangalle", "Tissamaharama", "Ambalantota", "Beliatta", "Suriyawewa", "Kataragama", "Lunugamvehera"],
+            "Jaffna": ["Jaffna City", "Nallur", "Chavakachcheri", "Point Pedro", "Velanai", "Karainagar", "Kayts", "Kopay", "Tellippalai"],
+            "Kilinochchi": ["Kilinochchi Town", "Pooneryn", "Karachchi", "Pachchilaipalli"],
+            "Mannar": ["Mannar Town", "Nanattan", "Musali", "Madhu", "Manthai West"],
+            "Vavuniya": ["Vavuniya Town", "Vavuniya South", "Vengalacheddikulam", "Nedunkeni"],
+            "Mullaitivu": ["Mullaitivu Town", "Puthukkudiyiruppu", "Oddusuddan", "Tunukkai", "Manthai East"],
+            "Batticaloa": ["Batticaloa City", "Kattankudy", "Eravur", "Valaichchenai", "Kaluwanchikudy", "Oddamavadi"],
+            "Ampara": ["Ampara Town", "Kalmunai", "Sainthamaruthu", "Akkaraipattu", "Pottuvil", "Sammanthurai", "Uhana", "Maha Oya"],
+            "Trincomalee": ["Trincomalee Town", "Kinniya", "Mutur", "Kantale", "Kuchchaveli", "Seruvila", "Thampalakamam"],
+            "Kurunegala": ["Kurunegala Town", "Kuliyapitiya", "Narammala", "Wariyapola", "Pannala", "Mawathagama", "Polgahawela", "Nikaweratiya", "Galgamuwa", "Giriulla", "Hettipola"],
+            "Puttalam": ["Puttalam Town", "Chilaw", "Wennappuwa", "Dankotuwa", "Anamaduwa", "Kalpitiya", "Nattandiya", "Madampe"],
+            "Anuradhapura": ["Anuradhapura City", "Mihintale", "Kekirawa", "Thambuttegama", "Eppawala", "Galenbindunuwewa", "Habarana", "Medawachchiya", "Nochchiyagama"],
+            "Polonnaruwa": ["Polonnaruwa Town", "Kaduruwela", "Medirigiriya", "Hingurakgoda", "Welikanda", "Dimbulagala"],
+            "Badulla": ["Badulla Town", "Bandarawela", "Haputale", "Ella", "Mahiyanganaya", "Passara", "Hali-Ela", "Welimada", "Diyatalawa"],
+            "Moneragala": ["Moneragala Town", "Wellawaya", "Buttala", "Kataragama", "Bibile", "Siyambalanduwa", "Thanamalwila"],
+            "Ratnapura": ["Ratnapura Town", "Balangoda", "Eheliyagoda", "Pelmadulla", "Embilipitiya", "Kuruwita", "Kahawatta", "Rakwana", "Kalawana"],
+            "Kegalle": ["Kegalle Town", "Mawanella", "Warakapola", "Rambukkana", "Galigamuwa", "Dedigama", "Yatiyanthota", "Deraniyagala", "Ruwanwella", "Dehiowita"]
+        };
+
+        const EMERGENCY_KEYS = ["Trapped by Flood", "Stranded on Roof", "Injured / Critical", "Starving / No Food", "Displaced", "Medical Emergency"];
+        const WATER_KEYS = ["Ankle Deep", "Knee Deep", "Waist Deep", "Chest Deep", "Submerged"];
+        const ANIMAL_ICONS = { 'dog': Dog, 'cat': Cat, 'cattle': Milk, 'goat': Footprints, 'pig': Activity, 'poultry': Egg, 'wildlife': Tent, 'other': AlertTriangle };
+        const ANIMAL_KEYS = Object.keys(ANIMAL_ICONS);
+        const ANIMAL_CATEGORIES = { 'domestic': ['dog', 'cat', 'other'], 'farm': ['cattle', 'goat', 'pig', 'poultry'], 'wild': ['wildlife'] };
+
+        // --- Translations ---
+        const TRANSLATIONS = {
+            en: {
+                title: "ANIMAL RESCUE", subtitle: "SRI LANKA FLOOD 2025",
+                tabs: { report: "Request Help", feed: "Rescue Feed", teams: "Rescue Teams", blood: "Blood Donors", lost: "Lost Dogs", map: "Map", actions: "Actions Taken", analysis: "Analysis" },
+                tabsShort: { report: "Request", feed: "Feed", teams: "Teams", blood: "Blood", lost: "Lost", map: "Map", actions: "Actions", analysis: "Stats" },
+                form: {
+                    type: "Request Type", sos: "SOS Request", team: "Register Rescue Team", blood: "Register Blood Donor", lost: "Report Lost Dog",
+                    nameSOS: "Your Name", nameTeam: "Team Name", nameBlood: "Donor Name", nameLost: "Owner Name",
+                    phone: "Phone Numbers", district: "District", city: "City / Area",
+                    address: "Address / Landmark", animalDetails: "Select Animals (Tap multiple)",
+                    count: "Total Count", waterLevel: "Water Level", condition: "Emergency Condition",
+                    notes: "Additional Notes", submit: "SEND SOS REQUEST", submitTeam: "REGISTER TEAM", submitBlood: "REGISTER DONOR", submitLost: "REPORT LOST DOG", update: "UPDATE REQUEST", 
+                    link: "LINK & MERGE", locating: "Locating...",
+                    gps: "Get GPS Location", gpsDone: "GPS Captured", manualLoc: "Or Paste Google Maps Link (Optional)",
+                    addPhone: "Add Phone", fbLink: "Facebook/Social Post Link (Optional)",
+                    linkId: "Link to Existing Report ID (Optional)",
+                    val: { missing: "Please fill in the following required fields:", selectAnimal: "Please select at least one animal type." }
+                },
+                filters: { 
+                    all: "All", pending: "Pending", resolved: "Rescued", teams: "Rescue Teams", blood: "Blood Donors", lost: "Lost Dogs", district: "By District", search: "Search name, city, phone...",
+                    province: "By Province", animalCat: "Animal Type",
+                    catDomestic: "Domestic", catFarm: "Farm", catWild: "Wildlife"
+                },
+                status: { sos: "SOS", rescued: "RESCUED", markSafe: "Mark as Rescued", markSos: "Mark as Active", team: "RESCUE TEAM", blood: "BLOOD DONOR", lost: "LOST DOG" },
+                empty: { noData: "No reports found." },
+                urgent: "Urgent: Only use this for real emergencies.",
+                mapNote: "Blue dot = You. Red = SOS. Green = Rescued. Blue Shield = Rescue Team.",
+                actionsTitle: "Rescue Operations Log",
+                analysisTitle: "Situation Dashboard",
+                buttons: { edit: "Edit", delete: "Delete", whatsapp: "WhatsApp", gmaps: "GPS Map", linkMap: "Link", fbBtn: "Post", share: "SHARE", viewInfo: "View Full Details", unlink: "Unlink" },
+                prompts: { adminDisabled: "Admin actions are temporarily disabled.", deleteConfirm: "Are you sure you want to DELETE?" },
+                stats: { total: "Total Requests", pending: "Pending Rescue", resolved: "Animals Saved", provinceChart: "Impact by Province", districtChart: "Impact by District", cityChart: "Impact by City", animalChart: "Animals at Risk" },
+                districts: DISTRICTS_LIST.reduce((acc, d) => ({...acc, [d]: d}), {}),
+                emergency: EMERGENCY_KEYS.reduce((acc, e) => ({...acc, [e]: e}), {}),
+                water: WATER_KEYS.reduce((acc, w) => ({...acc, [w]: w}), {}),
+                animals: { 'dog': 'Dogs', 'cat': 'Cats', 'cattle': 'Cattle', 'goat': 'Goats', 'pig': 'Pigs', 'poultry': 'Poultry', 'wildlife': 'Wildlife', 'other': 'Other' }
+            },
+            si: {
+                title: "සත්ව මුදාගැනීම්", subtitle: "ශ්‍රී ලංකා ගංවතුර 2025",
+                tabs: { report: "උදව් ඉල්ලන්න", feed: "ඉල්ලීම්", teams: "මුදාගැනීමේ කණ්ඩායම්", blood: "රුධිර දායකයන්", lost: "නැතිවූ සතුන්", map: "සිතියම", actions: "ක්‍රියාමාර්ග", analysis: "දත්ත විශ්ලේෂණය" },
+                tabsShort: { report: "උදව්", feed: "ඉල්ලීම්", teams: "කණ්ඩායම්", blood: "රුධිර", lost: "නැතිවූ", map: "සිතියම", actions: "ක්‍රියා", analysis: "දත්ත" },
+                form: {
+                    type: "ඉල්ලීම් වර්ගය", sos: "හදිසි ඉල්ලීම (SOS)", team: "මුදාගැනීමේ කණ්ඩායම", blood: "රුධිර දායකයෙක් ලියාපදිංචි කරන්න", lost: "නැතිවූ සතෙකු ගැන දන්වන්න",
+                    nameSOS: "ඔබේ නම", nameTeam: "කණ්ඩායමේ නම", nameBlood: "දායකයාගේ නම", nameLost: "හිමිකරුගේ නම",
+                    phone: "දුරකථන අංක", district: "දිස්ත්‍රික්කය", city: "නගරය / ප්‍රදේශය",
+                    address: "ලිපිනය / ස්ථානය", animalDetails: "සතුන් තෝරන්න",
+                    count: "මුළු ගණන", waterLevel: "ජල මට්ටම", condition: "හදිසි තත්වය",
+                    notes: "වෙනත් විස්තර", submit: "SOS පණිවිඩය යවන්න", submitTeam: "කණ්ඩායම ලියාපදිංචි කරන්න", submitBlood: "දායකයා ලියාපදිංචි කරන්න", submitLost: "වාර්තා කරන්න", update: "යාවත්කාලීන කරන්න", 
+                    link: "සම්බන්ධ කරන්න", locating: "සොයමින්...",
+                    gps: "GPS ස්ථානය ලබාගන්න", gpsDone: "GPS ලබාගන්නා ලදි", manualLoc: "හෝ Google Maps සබැඳිය (විකල්ප)",
+                    addPhone: "තවත් අංකයක්", fbLink: "ෆේස්බුක් සබැඳිය (විකල්ප)",
+                    linkId: "පවතින වාර්තාවකට සම්බන්ධ කරන්න (විකල්ප)",
+                    val: { missing: "කරුණාකර පහත සඳහන් දෑ පුරවන්න:", selectAnimal: "කරුණාකර අවම වශයෙන් එක් සතෙකුවත් තෝරන්න." }
+                },
+                filters: { 
+                    all: "සියල්ල", pending: "බේරාගැනීමට", resolved: "බේරාගත්", teams: "මුදාගැනීමේ කණ්ඩායම්", blood: "රුධිර දායකයන්", lost: "නැතිවූ සතුන්", district: "දිස්ත්‍රික්කය අනුව", search: "සොයන්න...",
+                    province: "පළාත අනුව", animalCat: "සත්ව වර්ගය",
+                    catDomestic: "ගෘහාශ්‍රිත", catFarm: "ගොවිපල", catWild: "වනජීවී"
+                },
+                status: { sos: "හදිසි", rescued: "බේරාගත්", markSafe: "බේරාගත් බව සලකුණු කරන්න", markSos: "නැවත හදිසි ලෙස සලකුණු", team: "මුදාගැනීමේ කණ්ඩායම", blood: "රුධිර දායකයා", lost: "නැතිවූ සතෙක්" },
+                empty: { noData: "වාර්තා හමු නොවීය." },
+                urgent: "හදිසි: සැබෑ හදිසි අවස්ථා සඳහා පමණක් මෙය භාවිතා කරන්න.",
+                mapNote: "නිල් තිත = ඔබ. රතු = SOS. කොළ = බේරාගත්. නිල් පළිහ = කණ්ඩායම්.",
+                actionsTitle: "මුදාගැනීමේ මෙහෙයුම් වාර්තාව",
+                analysisTitle: "තත්ව සාරාංශය",
+                buttons: { edit: "සංස්කරණය", delete: "මකන්න", whatsapp: "WhatsApp", gmaps: "සිතියම", linkMap: "සබැඳිය", fbBtn: "පෝස්ට්", share: "බෙදාගන්න", viewInfo: "සම්පූර්ණ විස්තර", unlink: "වෙන් කරන්න" },
+                prompts: { adminDisabled: "පරිපාලක ක්‍රියාකාරකම් තාවකාලිකව අක්‍රිය කර ඇත.", deleteConfirm: "මැකීමට අවශ්‍ය බව විශ්වාසද?" },
+                stats: { total: "මුළු ඉල්ලීම්", pending: "බේරාගැනීමට ඇති", resolved: "බේරාගත් සතුන්", districtChart: "දිස්ත්‍රික්ක අනුව බලපෑම", cityChart: "නගර අනුව බලපෑම", animalChart: "අවදානමට ලක්වූ සතුන්" },
+                districts: { "Colombo": "කොළඹ", "Gampaha": "ගම්පහ", "Kalutara": "කළුතර", "Kandy": "මහනුවර", "Matale": "මාතලේ", "Nuwara Eliya": "නුවරඑළිය", "Galle": "ගාල්ල", "Matara": "මාතර", "Hambantota": "හම්බන්තොට", "Jaffna": "යාපනය", "Kilinochchi": "කිලිනොච්චි", "Mannar": "මන්නාරම", "Vavuniya": "වවුනියාව", "Mullaitivu": "මුලතිව්", "Batticaloa": "මඩකලපුව", "Ampara": "අම්පාර", "Trincomalee": "ත්‍රිකුණාමලය", "Kurunegala": "කුරුණෑගල", "Puttalam": "පුත්තලම", "Anuradhapura": "අනුරාධපුරය", "Polonnaruwa": "පොළොන්නරුව", "Badulla": "බදුල්ල", "Moneragala": "මොණරාගල", "Ratnapura": "රත්නපුර", "Kegalle": "කෑගල්ල" },
+                emergency: { "Trapped by Flood": "ගංවතුරට හසු වී", "Stranded on Roof": "වහලය මත සිරවී", "Injured / Critical": "තුවාල වූ / අසාධ්‍ය", "Starving / No Food": "ආහාර නොමැත", "Displaced": "අවතැන් වූ", "Medical Emergency": "හදිසි වෛද්‍ය අවශ්‍යතා" },
+                water: { "Ankle Deep": "වළලුකර තෙක්", "Knee Deep": "දණහිස තෙක්", "Waist Deep": "ඉණ තෙක්", "Chest Deep": "පපුව තෙක්", "Submerged": "සම්පූර්ණයෙන්ම යට වී" },
+                animals: { 'dog': 'බල්ලා', 'cat': 'බළලා', 'cattle': 'ගවයන්', 'wildlife': 'වනජීවී', 'other': 'වෙනත්' }
+            },
+            ta: {
+                title: "விலங்கு மீட்பு", subtitle: "இலங்கை வெள்ளம் 2025",
+                tabs: { report: "உதவி கோர", feed: "கோரிக்கைகள்", teams: "மீட்பு குழுக்கள்", blood: "இரத்த தானம்", lost: "தொலைந்த நாய்கள்", map: "வரைபடம்", actions: "நடவடிக்கைகள்", analysis: "பகுப்பாய்வு" },
+                tabsShort: { report: "உதவி", feed: "பட்டியல்", teams: "குழுக்கள்", blood: "இரத்தம்", lost: "தொலைந்த", map: "வரைபடம்", actions: "செயல்", analysis: "ஆய்வு" },
+                form: {
+                    type: "கோரிக்கை வகை", sos: "SOS கோரிக்கை", team: "மீட்பு குழுவை பதிவு செய்", blood: "இரத்த தானம் பதிவு", lost: "தொலைந்த நாய் அறிக்கை",
+                    nameSOS: "உங்கள் பெயர்", nameTeam: "குழு பெயர்", nameBlood: "தானம் செய்பவர் பெயர்", nameLost: "உரிமையாளர் பெயர்",
+                    phone: "தொலைபேசி எண்கள்", district: "மாவட்டம்", city: "நகரம் / பகுதி",
+                    address: "முகவரி / இடம்", animalDetails: "விலங்குகளைத் தேர்ந்தெடுக்கவும்",
+                    count: "மொத்த எண்ணிக்கை", waterLevel: "நீர் மட்டம்", condition: "அவசர நிலை",
+                    notes: "கூடுதல் குறிப்புகள்", submit: "SOS கோரிக்கையை அனுப்பு", submitTeam: "குழுவை பதிவு செய்", submitBlood: "பதிவு செய்", submitLost: "அறிக்கை செய்", update: "புதுப்பிக்கவும்", 
+                    link: "இணைப்பு", locating: "தேடுகிறது...",
+                    gps: "GPS இருப்பிடம்", gpsDone: "GPS பெறப்பட்டது", manualLoc: "அல்லது Google Maps இணைப்பு (விருப்பத்தேர்வு)",
+                    addPhone: "எண்ணைச் சேர்", fbLink: "ஃபேஸ்புக் இணைப்பு (விருப்பத்தேர்வு)",
+                    linkId: "இணைக்க வேண்டிய ID (விருப்பத்தேர்வு)",
+                    val: { missing: "தயவுசெய்து பின்வரும் புலங்களை நிரப்பவும்:", selectAnimal: "குறைந்தபட்சம் ஒரு விலங்கையாவது தேர்ந்தெடுக்கவும்." }
+                },
+                filters: { 
+                    all: "எல்லாம்", pending: "மீட்க", resolved: "மீட்கப்பட்ட", teams: "மீட்பு குழுக்கள்", blood: "இரத்த தானம்", lost: "தொலைந்த நாய்கள்", district: "மாவட்டம் வாரியாக", search: "தேடு...",
+                    province: "மாகாணம்", animalCat: "விலங்கு வகை",
+                    catDomestic: "வீட்டு", catFarm: "பண்ணை", catWild: "வன"
+                },
+                status: { sos: "அவசரம்", rescued: "மீட்கப்பட்டது", markSafe: "மீட்கப்பட்டதாக குறிக்கவும்", markSos: "மீண்டும் அவசரம்", team: "மீட்பு குழு", blood: "இரத்த தானம்", lost: "தொலைந்த நாய்" },
+                empty: { noData: "அறிக்கைகள் எதுவும் இல்லை." },
+                urgent: "அவசரம்: உண்மையான அவசர நிலைகளுக்கு மட்டும் இதைப் பயன்படுத்தவும்.",
+                mapNote: "நீல புள்ளி = நீங்கள். சிவப்பு = SOS. பச்சை = மீட்கப்பட்டது. நீல கவசம் = குழு.",
+                actionsTitle: "மீட்பு நடவடிக்கை பதிவு",
+                analysisTitle: "சூழ்நிலை பலகை",
+                buttons: { edit: "திருத்து", delete: "நீக்கு", whatsapp: "WhatsApp", gmaps: "வரைபடம்", linkMap: "இணைப்பு", fbBtn: "பதிவு", share: "பகிர்", viewInfo: "முழு விவரங்கள்", unlink: "இணைப்பை நீக்கு" },
+                prompts: { adminDisabled: "நிர்வாகச் செயல்கள் தற்காலிகமாக முடக்கப்பட்டுள்ளன.", deleteConfirm: "இதை நீக்க விரும்புகிறீர்களா?" },
+                stats: { total: "மொத்த கோரிக்கைகள்", pending: "மீட்கப்பட வேண்டியவை", resolved: "மீட்கப்பட்ட விலங்குகள்", districtChart: "மாவட்டம் வாரியாக", cityChart: "நகரம் வாரியாக", animalChart: "விலங்கு வகை" },
+                districts: { "Colombo": "கொழும்பு", "Gampaha": "கம்பஹா", "Kalutara": "களுத்துறை", "Kandy": "கண்டி", "Matale": "மாத்தளை", "Nuwara Eliya": "நுவரெலியா", "Galle": "காலி", "Matara": "மாத்தறை", "Hambantota": "அம்பாந்தோட்டை", "Jaffna": "யாழ்ப்பாணம்", "Kilinochchi": "கிளிநொச்சி", "Mannar": "மன்னார்", "Vavuniya": "வவுனியா", "Mullaitivu": "முல்லைத்தீவு", "Batticaloa": "மட்டக்களப்பு", "Ampara": "அம்பாறை", "Trincomalee": "திருகோணமலை", "Kurunegala": "குருநாகல்", "Puttalam": "புத்தளம்", "Anuradhapura": "அனுராதபுரம்", "Polonnaruwa": "பொலன்னறுவை", "Badulla": "பதுளை", "Moneragala": "மொனராகலை", "Ratnapura": "இரத்தினபுரி", "Kegalle": "கேகாலை" },
+                emergency: { "Trapped by Flood": "வெள்ளத்தில் சிக்கியது", "Stranded on Roof": "கூரை மீது சிக்கியது", "Injured / Critical": "காயமடைந்தது / ஆபத்து", "Starving / No Food": "உணவு இல்லை", "Displaced": "இடம்பெயர்ந்த", "Medical Emergency": "மருத்துவ அவசரம்" },
+                water: { "Ankle Deep": "கணுக்கால் அளவு", "Knee Deep": "முழங்கால் அளவு", "Waist Deep": "இடுப்பு அளவு", "Chest Deep": "மார்பு அளவு", "Submerged": "முழுமையாக மூழ்கியது" },
+                animals: { 'dog': 'நாய்', 'cat': 'பூனை', 'cattle': 'கால்நடை', 'goat': 'ஆடுகள்', 'pig': 'பன்றிகள்', 'poultry': 'கோழி', 'wildlife': 'வனவிலங்கு', 'other': 'பிற' }
+            }
+        };
+
+        // --- Robust Google Maps Loader ---
+        const useGoogleMaps = (apiKey) => {
+            const [loaded, setLoaded] = useState(false);
+            useEffect(() => {
+                if (!apiKey) return;
+                if (window.google && window.google.maps) { setLoaded(true); return; }
+                window.initMap = () => setLoaded(true);
+                if (document.getElementById('google-maps-script')) return;
+                const script = document.createElement('script');
+                script.id = 'google-maps-script';
+                script.src = `https://maps.googleapis.com/maps/api/js?key=${apiKey}&callback=initMap`;
+                script.async = true;
+                script.defer = true;
+                document.head.appendChild(script);
+                return () => { window.initMap = null; };
+            }, [apiKey]);
+            return loaded;
+        };
+
+        // --- Components ---
+        const LoadingSpinner = () => (
+            <div className="flex justify-center items-center p-8"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-red-600"></div></div>
+        );
+
+        const LanguageSwitcher = ({ current, setLang, darkMode, setDarkMode }) => (
+            <div className="flex space-x-2 bg-slate-800 p-1 rounded-lg items-center">
+                {['en', 'si', 'ta'].map(l => (<button key={l} onClick={() => setLang(l)} className={`px-2 py-1 text-xs font-bold rounded uppercase ${current === l ? 'bg-white text-slate-900' : 'text-slate-400 hover:text-white'}`}>{l === 'en' ? 'ENG' : l === 'si' ? 'සිං' : 'தமிழ்'}</button>))}
+                <button onClick={() => setDarkMode(!darkMode)} className="p-1 text-slate-400 hover:text-white ml-1">
+                    {darkMode ? <Sun size={16} /> : <Moon size={16} />}
+                </button>
+            </div>
+        );
+
+        const Header = ({ activeTab, setActiveTab, lang, setLang, darkMode, setDarkMode }) => {
+            const t = TRANSLATIONS[lang];
+            return (
+                <header className="bg-slate-900 text-white sticky top-0 z-50 shadow-lg">
+                    <div className="max-w-3xl mx-auto px-4 py-3">
+                        <div className="flex justify-between items-start mb-4">
+                            <div className="flex items-center space-x-2"><div className="bg-red-600 p-2 rounded-lg"><Dog className="w-6 h-6 text-white" /></div><div><h1 className={`font-bold text-lg leading-tight ${lang === 'si' ? 'font-si' : lang === 'ta' ? 'font-ta' : ''}`}>{t.title}</h1><p className={`text-xs text-red-400 font-semibold tracking-wider ${lang === 'si' ? 'font-si' : lang === 'ta' ? 'font-ta' : ''}`}>{t.subtitle}</p></div></div>
+                            <LanguageSwitcher current={lang} setLang={setLang} darkMode={darkMode} setDarkMode={setDarkMode} />
+                        </div>
+                        
+                        {/* UPDATED NAV: 
+                           - Mobile: Grid 4 cols x 2 rows (grid grid-cols-4)
+                           - Desktop: Flex row (sm:flex)
+                        */}
+                        <nav className="grid grid-cols-4 sm:flex sm:overflow-x-auto gap-2 bg-slate-800 p-2 rounded-xl">
+                            {['report', 'feed', 'teams', 'blood', 'lost', 'map', 'actions', 'analysis'].map(tab => (
+                                <button 
+                                    key={tab} 
+                                    onClick={() => setActiveTab(tab)} 
+                                    className={`py-2 px-1 rounded-lg text-[10px] sm:text-xs font-medium transition-all text-center flex flex-col items-center justify-center ${
+                                        activeTab === tab 
+                                        ? 'bg-red-600 text-white shadow-md' 
+                                        : 'text-slate-400 hover:text-white hover:bg-slate-700'
+                                    } ${lang === 'si' ? 'font-si' : lang === 'ta' ? 'font-ta' : ''} sm:min-w-[80px]`}
+                                >
+                                    {tab === 'report' && <AlertTriangle size={18} className="mb-1" />}
+                                    {tab === 'feed' && <ClipboardList size={18} className="mb-1" />}
+                                    {tab === 'teams' && <Shield size={18} className="mb-1" />}
+                                    {tab === 'blood' && <Droplet size={18} className="mb-1" />}
+                                    {tab === 'lost' && <HelpCircle size={18} className="mb-1" />}
+                                    {tab === 'map' && <MapIcon size={18} className="mb-1" />}
+                                    {tab === 'actions' && <CheckCircle size={18} className="mb-1" />}
+                                    {tab === 'analysis' && <BarChart2 size={18} className="mb-1" />}
+                                    
+                                    {/* Mobile: Short Label, Desktop: Full Label */}
+                                    <span className="sm:hidden leading-tight">{t.tabsShort[tab]}</span>
+                                    <span className="hidden sm:inline leading-tight">{t.tabs[tab]}</span>
+                                </button>
+                            ))}
+                        </nav>
+                    </div>
+                </header>
+            );
+        };
+
+        const SimpleBarChart = ({ data }) => {
+            if (!data || data.length === 0) return <div className="text-slate-400 dark:text-slate-500 text-xs italic">No data yet.</div>;
+            const max = Math.max(...data.map(d => d.count));
+            return (
+                <div className="space-y-3">{data.map((d, i) => (
+                    <div key={i} className="flex items-center text-xs"><div className="w-24 font-bold text-slate-600 dark:text-slate-300 truncate mr-2" title={d.name}>{d.name}</div><div className="flex-1 h-3 bg-slate-100 dark:bg-slate-700 rounded-full overflow-hidden"><div className="h-full bg-blue-500 rounded-full transition-all duration-500" style={{ width: `${max > 0 ? (d.count / max) * 100 : 0}%` }}></div></div><div className="w-8 text-right font-bold text-slate-800 dark:text-white ml-2">{d.count}</div></div>
+                ))}</div>
+            );
+        };
+
+        const AnalysisDashboard = ({ requests, lang }) => {
+            const t = TRANSLATIONS[lang];
+            const stats = useMemo(() => {
+                // Filter out teams/blood/lost for SOS stats
+                const sosRequests = requests.filter(r => (r.type === 'sos' || !r.type) && !r.parentId);
+                const total = sosRequests.length;
+                const resolved = sosRequests.filter(r => r.status === 'resolved').length;
+                const pending = total - resolved;
+                
+                const provinceCounts = {};
+                const districtCounts = {}; 
+                const cityCounts = {}; 
+                
+                const animalCounts = {};
+                ANIMAL_KEYS.forEach(key => {
+                    const label = t.animals[key];
+                    if(label) animalCounts[label] = 0;
+                });
+
+                sosRequests.forEach(r => {
+                    const prov = getProvince(r.district);
+                    provinceCounts[prov] = (provinceCounts[prov] || 0) + 1;
+
+                    const d = t.districts[r.district] || r.district; 
+                    districtCounts[d] = (districtCounts[d] || 0) + 1;
+                    
+                    if(r.city) { cityCounts[r.city] = (cityCounts[r.city] || 0) + 1; }
+                    
+                    const types = r.animalTypes || (r.animalType ? [r.animalType] : ['other']);
+                    types.forEach(type => { const label = t.animals[type] || type; animalCounts[label] = (animalCounts[label] || 0) + 1; });
+                });
+                
+                return {
+                    total, resolved, pending,
+                    provinceData: Object.keys(provinceCounts).map(k => ({ name: k, count: provinceCounts[k] })).sort((a, b) => b.count - a.count),
+                    districtData: Object.keys(districtCounts).map(k => ({ name: k, count: districtCounts[k] })).sort((a, b) => b.count - a.count).slice(0, 10),
+                    cityData: Object.keys(cityCounts).map(k => ({ name: k, count: cityCounts[k] })).sort((a, b) => b.count - a.count).slice(0, 10),
+                    animalData: Object.keys(animalCounts).map(k => ({ name: k, count: animalCounts[k] })).sort((a, b) => b.count - a.count)
+                };
+            }, [requests, t]);
+
+            return (
+                <div className="animate-in space-y-6">
+                    <h2 className="text-2xl font-bold text-slate-800 dark:text-white">{t.analysisTitle}</h2>
+                    <div className="grid grid-cols-3 gap-2">
+                        <div className="bg-white dark:bg-slate-800 p-3 rounded-xl border border-slate-200 dark:border-slate-700 text-center"><p className="text-xs text-slate-500 dark:text-slate-400 uppercase font-bold">{t.stats.total}</p><p className="text-2xl font-black text-slate-800 dark:text-white">{stats.total}</p></div>
+                        <div className="bg-red-50 dark:bg-red-900/20 p-3 rounded-xl border border-red-100 dark:border-red-900/50 text-center"><p className="text-xs text-red-600 dark:text-red-400 uppercase font-bold">{t.stats.pending}</p><p className="text-2xl font-black text-red-700 dark:text-red-400">{stats.pending}</p></div>
+                        <div className="bg-green-50 dark:bg-green-900/20 p-3 rounded-xl border border-green-100 dark:border-green-900/50 text-center"><p className="text-xs text-green-600 dark:text-green-400 uppercase font-bold">{t.stats.resolved}</p><p className="text-2xl font-black text-green-700 dark:text-green-400">{stats.resolved}</p></div>
+                    </div>
+                    <div className="bg-white dark:bg-slate-800 p-4 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm"><h3 className="font-bold text-slate-700 dark:text-slate-200 mb-4 text-sm uppercase tracking-wide">{t.stats.provinceChart}</h3><SimpleBarChart data={stats.provinceData} /></div>
+                    <div className="bg-white dark:bg-slate-800 p-4 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm"><h3 className="font-bold text-slate-700 dark:text-slate-200 mb-4 text-sm uppercase tracking-wide">{t.stats.districtChart}</h3><SimpleBarChart data={stats.districtData} /></div>
+                    <div className="bg-white dark:bg-slate-800 p-4 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm"><h3 className="font-bold text-slate-700 dark:text-slate-200 mb-4 text-sm uppercase tracking-wide">{t.stats.cityChart}</h3><SimpleBarChart data={stats.cityData} /></div>
+                    <div className="bg-white dark:bg-slate-800 p-4 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm"><h3 className="font-bold text-slate-700 dark:text-slate-200 mb-4 text-sm uppercase tracking-wide">{t.stats.animalChart}</h3><SimpleBarChart data={stats.animalData} /></div>
+                </div>
+            );
+        };
+
+        const RequestModal = ({ req, onClose, t, onEdit, onDelete, onStatusUpdate, childRequests, onUnlink }) => {
+            if (!req) return null;
+            const isTeam = req.type === 'team';
+            const isResolved = req.status === 'resolved';
+            
+            return (
+                <div className="fixed inset-0 z-50 flex items-center justify-center modal-overlay p-4" onClick={onClose}>
+                    <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl w-full max-w-md max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+                        <div className="sticky top-0 bg-white dark:bg-slate-800 p-4 border-b dark:border-slate-700 flex justify-between items-center z-10">
+                            <h3 className="font-bold text-lg text-slate-800 dark:text-white">{isTeam ? t.status.team : (isResolved ? t.status.rescued : t.status.sos)}</h3>
+                            <button onClick={onClose} className="p-2 bg-slate-100 dark:bg-slate-700 rounded-full hover:bg-slate-200 dark:hover:bg-slate-600 text-slate-600 dark:text-slate-300"><X size={20} /></button>
+                        </div>
+                        <div className="p-5 space-y-4">
+                             <RequestCard req={req} onStatusUpdate={onStatusUpdate} onEdit={(r) => {onEdit(r); onClose();}} onDelete={(id) => {onDelete(id); onClose();}} lang={'en'} hideMap={true} isModal={true} />
+                             
+                             {childRequests && childRequests.length > 0 && (
+                                 <div className="mt-4 border-t border-slate-200 dark:border-slate-700 pt-4">
+                                     <h4 className="font-bold text-slate-700 dark:text-slate-300 mb-3 flex items-center"><LinkIcon size={16} className="mr-2"/> Linked Reports</h4>
+                                     <div className="space-y-3">
+                                         {childRequests.map(child => (
+                                             <div key={child.id} className="bg-slate-50 dark:bg-slate-700 p-3 rounded-lg text-sm flex justify-between items-center">
+                                                 <div>
+                                                     <p className="font-bold text-slate-800 dark:text-white">{child.name} <span className="text-xs font-normal text-slate-500">(#{child.id.substring(0,6)})</span></p>
+                                                     <p className="text-slate-600 dark:text-slate-400 text-xs">{child.description || 'No notes'}</p>
+                                                     <p className="text-xs text-slate-500 mt-1 font-mono">{child.phone}</p>
+                                                 </div>
+                                                 <button onClick={() => onUnlink(child.id)} className="p-2 text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-full" title="Unlink Report"><Unlink size={16} /></button>
+                                             </div>
+                                         ))}
+                                     </div>
+                                 </div>
+                             )}
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        const GoogleMapComponent = ({ requests, lang, onMarkerClick, darkMode }) => {
+            const mapRef = useRef(null);
+            const t = TRANSLATIONS[lang];
+            const isLoaded = useGoogleMaps(GOOGLE_MAPS_API_KEY);
+            const [loadTimeout, setLoadTimeout] = useState(false);
+
+            if (!GOOGLE_MAPS_API_KEY) return <div className="flex items-center justify-center h-64 bg-slate-100 dark:bg-slate-800 rounded-xl text-slate-500">Map unavailable: configure a Maps browser key in config.js.</div>;
+
+            useEffect(() => {
+                if(!isLoaded) {
+                    const timer = setTimeout(() => setLoadTimeout(true), 10000); 
+                    return () => clearTimeout(timer);
+                }
+            }, [isLoaded]);
+
+            useEffect(() => {
+                if (!isLoaded || !mapRef.current || !window.google || !window.google.maps) return;
+
+                const mapStyles = darkMode ? [
+                    { elementType: "geometry", stylers: [{ color: "#242f3e" }] },
+                    { elementType: "labels.text.stroke", stylers: [{ color: "#242f3e" }] },
+                    { elementType: "labels.text.fill", stylers: [{ color: "#746855" }] },
+                    { featureType: "administrative.locality", elementType: "labels.text.fill", stylers: [{ color: "#d59563" }] },
+                    { featureType: "poi", elementType: "labels.text.fill", stylers: [{ color: "#d59563" }] },
+                    { featureType: "poi.park", elementType: "geometry", stylers: [{ color: "#263c3e" }] },
+                    { featureType: "poi.park", elementType: "labels.text.fill", stylers: [{ color: "#6b9a76" }] },
+                    { featureType: "road", elementType: "geometry", stylers: [{ color: "#38414e" }] },
+                    { featureType: "road", elementType: "geometry.stroke", stylers: [{ color: "#212a37" }] },
+                    { featureType: "road", elementType: "labels.text.fill", stylers: [{ color: "#9ca5b3" }] },
+                    { featureType: "road.highway", elementType: "geometry", stylers: [{ color: "#746855" }] },
+                    { featureType: "road.highway", elementType: "geometry.stroke", stylers: [{ color: "#1f2835" }] },
+                    { featureType: "road.highway", elementType: "labels.text.fill", stylers: [{ color: "#f3d19c" }] },
+                    { featureType: "water", elementType: "geometry", stylers: [{ color: "#17263c" }] },
+                    { featureType: "water", elementType: "labels.text.fill", stylers: [{ color: "#515c6d" }] },
+                    { featureType: "water", elementType: "labels.text.stroke", stylers: [{ color: "#17263c" }] }
+                ] : [];
+
+                const map = new window.google.maps.Map(mapRef.current, { 
+                    center: { lat: 7.8731, lng: 80.7718 }, 
+                    zoom: 7, 
+                    mapTypeControl: false, 
+                    streetViewControl: false,
+                    styles: mapStyles
+                });
+
+                // User Location
+                if (navigator.geolocation) {
+                    navigator.geolocation.getCurrentPosition((position) => {
+                        new window.google.maps.Marker({
+                            position: { lat: position.coords.latitude, lng: position.coords.longitude },
+                            map: map, title: "You",
+                            icon: { path: window.google.maps.SymbolPath.CIRCLE, scale: 8, fillColor: "#4285F4", fillOpacity: 1, strokeColor: "white", strokeWeight: 2 }
+                        });
+                    });
+                }
+
+                // Markers
+                requests.forEach(req => {
+                    if (req.lat && req.lng) {
+                        const isResolved = req.status === 'resolved';
+                        const type = req.type || 'sos';
+                        let color = "#dc2626"; // Default SOS Red
+
+                        if (type === 'team') color = "#2563eb"; // Blue
+                        else if (type === 'blood') color = "#e11d48"; // Pink/Red for Blood
+                        else if (type === 'lost') color = "#d97706"; // Amber/Orange for Lost
+                        else if (isResolved) color = "#16a34a"; // Green for Resolved
+
+                        const markerIcon = {
+                            path: window.google.maps.SymbolPath.CIRCLE, scale: 8, fillColor: color, fillOpacity: 1, strokeColor: "white", strokeWeight: 2
+                        };
+
+                        const marker = new window.google.maps.Marker({
+                            position: { lat: req.lat, lng: req.lng },
+                            map: map, title: req.name,
+                            icon: markerIcon
+                        });
+
+                        const infoContent = `
+                            <div style="color:#1e293b; font-family:sans-serif; padding:4px;">
+                                <strong style="font-size:14px; display:block; margin-bottom:4px;">${req.name}</strong>
+                                <div style="font-size:12px; margin-bottom:8px; color:#64748b;">
+                                    ${req.district}${req.city ? `, ${req.city}` : ''}
+                                </div>
+                                <button id="btn-${req.id}" style="background:#7c3aed; color:white; border:none; padding:6px 12px; border-radius:6px; font-size:11px; cursor:pointer; width:100%;">
+                                    ℹ️ View Full Details
+                                </button>
+                            </div>
+                        `;
+
+                        const infowindow = new window.google.maps.InfoWindow({ content: infoContent });
+                        
+                        marker.addListener("click", () => {
+                            infowindow.open({ anchor: marker, map, shouldFocus: false });
+                            setTimeout(() => {
+                                const btn = document.getElementById(`btn-${req.id}`);
+                                if (btn) btn.onclick = () => onMarkerClick(req);
+                            }, 100);
+                        });
+                    }
+                });
+            }, [isLoaded, requests, lang, darkMode]);
+
+            if (!isLoaded) {
+                if (loadTimeout) return <div className="flex flex-col items-center justify-center h-64 bg-slate-100 dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700"><WifiOff className="h-10 w-10 text-slate-400 mb-2" /><p className="text-slate-500 dark:text-slate-400 font-bold">Network Error</p></div>;
+                return <div className="flex flex-col items-center justify-center h-64 bg-slate-50 dark:bg-slate-800 rounded-xl"><LoadingSpinner /><p className="text-xs text-slate-400 animate-pulse">Loading Map...</p></div>;
+            }
+            
+            return (
+                <div className="animate-in"><div id="map-container" ref={mapRef} className="bg-slate-200 dark:bg-slate-700"></div><p className="text-xs text-center text-slate-500 dark:text-slate-400 mt-2">{t.mapNote}</p></div>
+            );
+        };
+
+        const RequestForm = ({ user, onSubmit, isSubmitting, lang, editData, onCancelEdit }) => {
+            const t = TRANSLATIONS[lang];
+            const [entryType, setEntryType] = useState('sos'); 
+            const [formData, setFormData] = useState({
+                name: '', phones: [''], district: '', city: '', address: '', animalTypes: [],
+                count: 1, emergencyType: '', waterLevel: '', description: '', lat: null, lng: null,
+                manualLocationUrl: '', facebookUrl: '', parentId: ''
+            });
+            const [isLocating, setIsLocating] = useState(false);
+            const [locationStatus, setLocationStatus] = useState('idle');
+            const [locationErrorMsg, setLocationErrorMsg] = useState('');
+            const [errors, setErrors] = useState({});
+
+            const availableCities = formData.district && CITIES_BY_DISTRICT[formData.district] ? CITIES_BY_DISTRICT[formData.district] : [];
+
+            useEffect(() => {
+                if (editData) {
+                    setEntryType(editData.type || 'sos');
+                    setFormData({
+                        ...editData,
+                        phones: editData.phones || (editData.phone ? [editData.phone] : ['']),
+                        animalTypes: editData.animalTypes || (editData.animalType ? [editData.animalType] : []),
+                        manualLocationUrl: editData.manualLocationUrl || '',
+                        facebookUrl: editData.facebookUrl || '',
+                        city: editData.city || '',
+                        parentId: editData.parentId || ''
+                    });
+                    if (editData.lat) setLocationStatus('success');
+                }
+            }, [editData]);
+
+            // ... (URL and GPS Logic same as before, keeping succinct) ...
+            const extractCoords = (url) => {if(!url)return null;let m=url.match(/([-+]?\d{1,2}\.\d+)\s*,\s*([-+]?\d{1,3}\.\d+)/);if(m)return{lat:parseFloat(m[1]),lng:parseFloat(m[2])};m=url.match(/!3d([-+]?\d+\.\d+)!4d([-+]?\d+\.\d+)/);if(m)return{lat:parseFloat(m[1]),lng:parseFloat(m[2])};return null;};
+            const handleUrl = (e) => {const u=e.target.value;setFormData(p=>({...p,manualLocationUrl:u}));const c=extractCoords(u);if(c){setFormData(p=>({...p,lat:c.lat,lng:c.lng}));setLocationStatus('success');setLocationErrorMsg('');}else{setFormData(p=>({...p,lat:null,lng:null}));if(u.length>0){setLocationStatus('idle');if(u.includes('goo.gl')||u.includes('maps.app'))setLocationErrorMsg("✅ Link Saved. (Use long URL for Pin).");else setLocationErrorMsg("✅ Link Saved.");}else{setLocationStatus('idle');setLocationErrorMsg('');}}};
+            const handleGPS = () => {setIsLocating(true);setLocationErrorMsg('');if(!navigator.geolocation){setLocationStatus('error');setIsLocating(false);setLocationErrorMsg("No GPS support.");return;}navigator.geolocation.getCurrentPosition(p=>{setFormData(prev=>({...prev,lat:p.coords.latitude,lng:p.coords.longitude}));setLocationStatus('success');setIsLocating(false);},e=>{if(e.code===1&&e.message.includes('permission')){console.warn("GPS Blocked");setLocationStatus('error');setIsLocating(false);setLocationErrorMsg("⚠️ GPS blocked in preview.");}else{setLocationStatus('error');setIsLocating(false);setLocationErrorMsg("GPS Error.");}},{enableHighAccuracy:true,timeout:10000});};
+
+            // RESTORED: Functions for animal toggling and phone management
+            const toggleAnimal = (typeId) => {
+                setFormData(prev => {
+                    const current = prev.animalTypes || [];
+                    return current.includes(typeId) ? { ...prev, animalTypes: current.filter(t => t !== typeId) } : { ...prev, animalTypes: [...current, typeId] };
+                });
+            };
+
+            const handlePhoneChange = (index, value) => {
+                const newPhones = [...formData.phones];
+                newPhones[index] = value;
+                setFormData({...formData, phones: newPhones});
+            };
+
+            const addPhoneField = () => {
+                setFormData({...formData, phones: [...formData.phones, '']});
+            };
+
+            const removePhoneField = (index) => {
+                const newPhones = formData.phones.filter((_, i) => i !== index);
+                setFormData({...formData, phones: newPhones});
+            };
+
+            const handleSubmit = (e) => {
+                e.preventDefault();
+                const newErrors = {}; const missing = [];
+                
+                // Validate Name based on type
+                if (!formData.name) { 
+                    newErrors.name = true; 
+                    missing.push(entryType === 'team' ? t.form.nameTeam : t.form.nameSOS); 
+                }
+                
+                if (!formData.phones[0]) { newErrors.phone = true; missing.push(t.form.phone); }
+                if (!formData.district) { newErrors.district = true; missing.push(t.form.district); }
+                if (!formData.city) { newErrors.city = true; missing.push(t.form.city); }
+                if (entryType === 'sos' && !formData.emergencyType) { newErrors.emergencyType = true; missing.push(t.form.condition); }
+
+                setErrors(newErrors);
+                if (missing.length > 0) { alert(`${t.form.val.missing}\n- ${missing.join('\n- ')}`); return; }
+                if (entryType === 'sos' && (!formData.animalTypes || formData.animalTypes.length === 0)) { alert(t.form.val.selectAnimal); return; }
+                
+                // FIX: Extract primary phone and include it as 'phone' to satisfy security rules
+                const primaryPhone = formData.phones[0];
+                onSubmit({...formData, type: entryType, phone: primaryPhone});
+            };
+
+            return (
+                <form onSubmit={handleSubmit} className="space-y-6 animate-in">
+                    {editData && <div className="bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 p-3 rounded-lg flex justify-between items-center mb-2"><span className="text-sm font-bold text-blue-800 dark:text-blue-300">Editing Request (ID: {editData.id.substring(0, 6)})</span><button type="button" onClick={onCancelEdit} className="text-xs text-slate-500 dark:text-slate-400 underline">Cancel</button></div>}
+                    
+                    {!editData && (
+                        <div className="grid grid-cols-2 gap-2 bg-slate-200 dark:bg-slate-700 p-2 rounded-lg mb-4">
+                            <button type="button" onClick={() => setEntryType('sos')} className={`py-2 text-xs sm:text-sm font-bold rounded-md transition-all ${entryType === 'sos' ? 'bg-red-600 text-white shadow' : 'text-slate-600 dark:text-slate-300'}`}>{t.form.sos}</button>
+                            <button type="button" onClick={() => setEntryType('team')} className={`py-2 text-xs sm:text-sm font-bold rounded-md transition-all ${entryType === 'team' ? 'bg-blue-600 text-white shadow' : 'text-slate-600 dark:text-slate-300'}`}>{t.form.team}</button>
+                            <button type="button" onClick={() => setEntryType('blood')} className={`py-2 text-xs sm:text-sm font-bold rounded-md transition-all ${entryType === 'blood' ? 'bg-rose-500 text-white shadow' : 'text-slate-600 dark:text-slate-300'}`}>{t.form.blood}</button>
+                            <button type="button" onClick={() => setEntryType('lost')} className={`py-2 text-xs sm:text-sm font-bold rounded-md transition-all ${entryType === 'lost' ? 'bg-amber-500 text-white shadow' : 'text-slate-600 dark:text-slate-300'}`}>{t.form.lost}</button>
+                        </div>
+                    )}
+
+                    {editData && (
+                        <div className="bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-800 p-4 rounded-lg mb-4">
+                            <h4 className="font-bold text-sm text-yellow-800 dark:text-yellow-300 mb-2 flex items-center"><LinkIcon size={16} className="mr-2"/> Merge Reports</h4>
+                            <label className="block text-xs text-slate-500 dark:text-slate-400 mb-1">{t.form.linkId}</label>
+                            <div className="flex gap-2">
+                                <input type="text" className="flex-1 p-2 rounded border text-sm dark:bg-slate-900 dark:border-slate-600 dark:text-white" placeholder="e.g. Ab3d..." value={formData.parentId || ''} onChange={e => setFormData({...formData, parentId: e.target.value})} />
+                                <button type="submit" className="bg-yellow-600 text-white px-4 py-2 rounded text-xs font-bold hover:bg-yellow-700">{editData.parentId ? 'Update Link' : t.form.link}</button>
+                            </div>
+                            <p className="text-[10px] text-slate-400 mt-1">If linked, this report will be hidden from the main feed and shown inside the Parent Report.</p>
+                        </div>
+                    )}
+
+                    <section className="bg-white dark:bg-slate-800 p-5 rounded-xl shadow-sm border border-slate-100 dark:border-slate-700">
+                        <div className="mb-4">
+                            <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 uppercase mb-1">
+                                {entryType === 'team' ? t.form.nameTeam : (entryType === 'blood' ? t.form.nameBlood : (entryType === 'lost' ? t.form.nameLost : t.form.nameSOS))} *
+                            </label>
+                            <input type="text" className={`w-full p-3 rounded-lg border bg-white dark:bg-slate-900 dark:text-white ${errors.name ? 'border-red-500 bg-red-50 dark:bg-red-900/20' : 'border-slate-300 dark:border-slate-600'}`} value={formData.name} onChange={e=>setFormData({...formData,name:e.target.value})} />
+                        </div>
+                        <div><label className="block text-xs font-bold text-slate-500 dark:text-slate-400 uppercase mb-1">{t.form.phone} *</label>{formData.phones.map((p,i)=>(<div key={i} className="flex gap-2 mb-2"><input type="tel" className={`w-full p-3 rounded-lg border bg-white dark:bg-slate-900 dark:text-white ${i===0&&errors.phone?'border-red-500 bg-red-50 dark:bg-red-900/20':'border-slate-300 dark:border-slate-600'}`} value={p} onChange={e=>{const np=[...formData.phones];np[i]=e.target.value;setFormData({...formData,phones:np})}} />{i>0&&<button type="button" onClick={()=>{const np=formData.phones.filter((_,x)=>x!==i);setFormData({...formData,phones:np})}} className="text-red-500"><Trash2 size={18}/></button>}</div>))}<button type="button" onClick={()=>setFormData({...formData,phones:[...formData.phones,'']})} className="text-xs font-bold text-blue-600 dark:text-blue-400 flex items-center"><Plus size={14} className="mr-1"/> {t.form.addPhone}</button></div>
+                    </section>
+
+                    <section className="bg-white dark:bg-slate-800 p-5 rounded-xl shadow-sm border border-slate-100 dark:border-slate-700">
+                         <div className="flex flex-col gap-3 mb-4"><button type="button" onClick={handleGPS} disabled={isLocating||locationStatus==='success'} className={`flex items-center justify-center space-x-2 w-full py-3 px-4 rounded-lg font-bold ${locationStatus==='success'?'bg-green-100 text-green-700 border border-green-300 dark:bg-green-900 dark:text-green-300 dark:border-green-700':'bg-blue-600 text-white'}`}>{isLocating?<span>{t.form.locating}</span>:locationStatus==='success'?<span>{t.form.gpsDone}</span>:<span>{t.form.gps}</span>}</button>{locationErrorMsg&&<p className="text-xs font-bold text-center text-red-600 dark:text-red-400">{locationErrorMsg}</p>}<input type="url" placeholder="https://maps.google.com/..." className="w-full p-3 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 dark:text-white text-sm mt-2" value={formData.manualLocationUrl} onChange={handleUrl} /></div>
+                         <div className="grid grid-cols-1 gap-4">
+                             <div><label className="block text-xs font-bold text-slate-500 dark:text-slate-400 uppercase mb-1">{t.form.district} *</label><select className={`w-full p-3 rounded-lg border bg-white dark:bg-slate-900 dark:text-white ${errors.district?'border-red-500 bg-red-50 dark:bg-red-900/20':'border-slate-300 dark:border-slate-600'}`} value={formData.district} onChange={e=>setFormData({...formData,district:e.target.value,city:''})}><option value="">Select</option>{DISTRICTS_LIST.map(d=><option key={d} value={d}>{t.districts[d]||d}</option>)}</select></div>
+                             {formData.district && <div><label className="block text-xs font-bold text-slate-500 dark:text-slate-400 uppercase mb-1">{t.form.city} *</label><select className={`w-full p-3 rounded-lg border bg-white dark:bg-slate-900 dark:text-white ${errors.city?'border-red-500 bg-red-50 dark:bg-red-900/20':'border-slate-300 dark:border-slate-600'}`} value={formData.city} onChange={e=>setFormData({...formData,city:e.target.value})}><option value="">Select City</option>{availableCities.map(c=><option key={c} value={c}>{c}</option>)}</select></div>}
+                             <div><label className="block text-xs font-bold text-slate-500 dark:text-slate-400 uppercase mb-1">{t.form.address}</label><textarea rows="2" className="w-full p-3 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 dark:text-white" value={formData.address} onChange={e=>setFormData({...formData,address:e.target.value})} /></div>
+                         </div>
+                    </section>
+
+                    {entryType === 'sos' && (
+                        <section className="bg-white dark:bg-slate-800 p-5 rounded-xl shadow-sm border border-slate-100 dark:border-slate-700">
+                            <div className="mb-4"><label className="block text-xs font-bold text-slate-500 dark:text-slate-400 uppercase mb-2">{t.form.animalDetails} *</label>
+                                <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
+                                    {ANIMAL_KEYS.map(k => {
+                                        const Icon = ANIMAL_ICONS[k];
+                                        return (
+                                            <button key={k} type="button" onClick={()=>toggleAnimal(k)} className={`flex flex-col items-center p-3 rounded-lg border-2 ${(formData.animalTypes||[]).includes(k)?'border-red-500 bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-400':'border-slate-100 dark:border-slate-700 text-slate-600 dark:text-slate-300'}`}>
+                                                <Icon size={20} className="mb-1"/>
+                                                <span className="text-[10px] font-bold">{t.animals[k]}</span>
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+                            <div className="grid grid-cols-2 gap-4 mb-4"><div><label className="block text-xs font-bold text-slate-500 dark:text-slate-400 uppercase mb-1">{t.form.count}</label><input type="number" min="1" className="w-full p-3 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 dark:text-white" value={formData.count} onChange={e=>setFormData({...formData,count:e.target.value})}/></div><div><label className="block text-xs font-bold text-slate-500 dark:text-slate-400 uppercase mb-1">{t.form.waterLevel}</label><select className="w-full p-3 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 dark:text-white" value={formData.waterLevel} onChange={e=>setFormData({...formData,waterLevel:e.target.value})}><option value="">Select</option>{WATER_KEYS.map(w=><option key={w} value={w}>{t.water[w]||w}</option>)}</select></div></div>
+                            <div className="mb-4"><label className="block text-xs font-bold text-slate-500 dark:text-slate-400 uppercase mb-1">{t.form.condition} *</label><div className="grid grid-cols-2 gap-2">{EMERGENCY_KEYS.map(e=><button key={e} type="button" onClick={()=>setFormData({...formData,emergencyType:e})} className={`p-2 text-sm rounded border text-left ${formData.emergencyType===e?'bg-red-600 text-white':'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'} ${errors.emergencyType&&!formData.emergencyType?'border-red-500 bg-red-50 dark:bg-red-900/20':''}`}>{t.emergency[e]||e}</button>)}</div></div>
+                        </section>
+                    )}
+                    
+                    <section className="bg-white dark:bg-slate-800 p-5 rounded-xl shadow-sm border border-slate-100 dark:border-slate-700">
+                        <div><label className="block text-xs font-bold text-slate-500 dark:text-slate-400 uppercase mb-1">{t.form.notes}</label><textarea rows="3" className="w-full p-3 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 dark:text-white" value={formData.description} onChange={e=>setFormData({...formData,description:e.target.value})} /></div>
+                        <div className="mt-4"><label className="block text-xs font-bold text-slate-500 dark:text-slate-400 uppercase mb-1">{t.form.fbLink}</label><input type="url" className="w-full p-3 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 dark:text-white" value={formData.facebookUrl} onChange={e=>setFormData({...formData,facebookUrl:e.target.value})} /></div>
+                    </section>
+
+                    <button type="submit" disabled={isSubmitting} className={`w-full text-white font-bold text-lg py-4 rounded-xl shadow-lg active:scale-95 transition-all flex items-center justify-center space-x-2 ${entryType === 'team' ? 'bg-blue-600 hover:bg-blue-700' : (entryType === 'sos' ? 'bg-red-600 hover:bg-red-700' : (entryType === 'blood' ? 'bg-rose-500 hover:bg-rose-600' : 'bg-amber-500 hover:bg-amber-600'))}`}>
+                        {isSubmitting ? <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-white"></div> : <><AlertTriangle size={24} /><span>{editData ? t.form.update : (entryType === 'team' ? t.form.submitTeam : (entryType === 'blood' ? t.form.submitBlood : (entryType === 'lost' ? t.form.submitLost : t.form.submit)))}</span></>}
+                    </button>
+                </form>
+            );
+        };
+
+        const RequestCard = ({ req, onStatusUpdate, onEdit, onDelete, lang, hideMap, isModal, childCount }) => {
+            const isResolved = req.status === 'resolved';
+            const isTeam = req.type === 'team';
+            const isBlood = req.type === 'blood';
+            const isLost = req.type === 'lost';
+            const t = TRANSLATIONS[lang];
+            const types = req.animalTypes || (req.animalType ? [req.animalType] : ['other']);
+            const phones = req.phones || (req.phone ? [req.phone] : []);
+            const districtLabel = t.districts[req.district] || req.district;
+            const emergLabel = t.emergency[req.emergencyType] || req.emergencyType;
+            const waterLabel = req.waterLevel ? (t.water[req.waterLevel] || req.waterLevel) : '';
+            const getWaLink = (n) => { let c=n.replace(/\D/g,''); if(c.startsWith('0')) c='94'+c.substring(1); else if(!c.startsWith('94')) c='94'+c; return `https://wa.me/${c}`; };
+            const mapLink = req.lat && req.lng ? `https://www.google.com/maps/search/?api=1&query=${req.lat},${req.lng}` : null;
+
+            // Determine border and background colors based on type
+            let borderColor = 'border-red-200 dark:border-red-900';
+            let bgColor = 'bg-red-50 dark:bg-red-900/10';
+            let iconColor = 'text-red-600 dark:text-red-300';
+            let iconBg = 'bg-red-100 dark:bg-red-900';
+
+            if (isResolved) {
+                 borderColor = 'border-green-500 dark:border-green-600';
+                 bgColor = 'bg-green-50 dark:bg-green-900/20';
+                 iconColor = 'text-green-700 dark:text-green-100';
+                 iconBg = 'bg-green-200 dark:bg-green-800';
+            } else if (isTeam) {
+                 borderColor = 'border-blue-200 dark:border-blue-900';
+                 bgColor = 'bg-blue-50 dark:bg-blue-900/10';
+                 iconColor = 'text-blue-600 dark:text-blue-300';
+                 iconBg = 'bg-blue-100 dark:bg-blue-900';
+            } else if (isBlood) {
+                 borderColor = 'border-rose-200 dark:border-rose-900';
+                 bgColor = 'bg-rose-50 dark:bg-rose-900/10';
+                 iconColor = 'text-rose-600 dark:text-rose-300';
+                 iconBg = 'bg-rose-100 dark:bg-rose-900';
+            } else if (isLost) {
+                 borderColor = 'border-amber-200 dark:border-amber-900';
+                 bgColor = 'bg-amber-50 dark:bg-amber-900/10';
+                 iconColor = 'text-amber-600 dark:text-amber-300';
+                 iconBg = 'bg-amber-100 dark:bg-amber-900';
+            }
+
+            const handleShare = (e) => {
+                if (e) e.stopPropagation();
+                const title = isTeam ? "🛡️ RESCUE TEAM" : (isBlood ? "🩸 BLOOD DONOR" : (isLost ? "🐕 LOST DOG" : "🚨 ANIMAL SOS"));
+                const location = `📍 ${req.city ? `${req.city}, ` : ''}${districtLabel}\n📍 ${req.address}`;
+                const details = isTeam ? `🛡️ Team: ${req.name}` : `🐕 ${req.count} x ${types.join(', ')}\n🌊 ${emergLabel} (${waterLabel})`;
+                const contact = `📞 ${req.name}: ${phones.join(', ')}`;
+                const gps = mapLink ? `🗺 Map: ${mapLink}` : "⚠️ No GPS";
+                const text = `${title}\n\n${location}\n\n${details}\n\n${contact}\n\n${gps}\n\n#Flood2025 #AnimalRescueSL`;
+                if (navigator.share) navigator.share({ title: 'Rescue Info', text }).catch(console.error);
+                else copyText(text);
+            };
+            
+            const copyText = (text) => {
+                 const textArea = document.createElement("textarea");
+                 textArea.value = text;
+                 textArea.style.position = "fixed"; 
+                 textArea.style.left = "-9999px";
+                 document.body.appendChild(textArea);
+                 textArea.focus();
+                 textArea.select();
+                 try {
+                     document.execCommand('copy');
+                     alert("Copied to clipboard!");
+                 } catch (err) {
+                     console.error('Copy failed', err);
+                 }
+                 document.body.removeChild(textArea);
+            };
+
+            const copyId = (e) => {
+                e.stopPropagation();
+                copyText(req.id);
+            };
+
+            return (
+                <div className={`relative bg-white dark:bg-slate-800 rounded-xl shadow-sm border overflow-hidden transition-all hover:shadow-md ${borderColor} ${bgColor}`}>
+                    {/* RESCUED SEAL */}
+                    {isResolved && (
+                        <div className="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 border-8 border-green-600/40 text-green-600/40 font-black text-6xl sm:text-7xl px-4 py-2 rounded-xl -rotate-12 pointer-events-none z-0 select-none whitespace-nowrap tracking-widest uppercase">
+                            RESCUED
+                        </div>
+                    )}
+
+                    {childCount > 0 && <div className="absolute top-0 right-0 bg-red-600 text-white text-[10px] font-bold px-2 py-1 rounded-bl-lg z-10">🚨 {childCount + 1} Reports</div>}
+                    
+                    <div className="p-4 relative z-10">
+                        <div className="flex justify-between items-start mb-3">
+                            <div className="flex items-center space-x-3">
+                                {isTeam ? <div className={`p-2 rounded-full ${iconBg} ${iconColor}`}><Shield size={20} /></div> : 
+                                 isBlood ? <div className={`p-2 rounded-full ${iconBg} ${iconColor}`}><Droplet size={20} /></div> :
+                                 isLost ? <div className={`p-2 rounded-full ${iconBg} ${iconColor}`}><HelpCircle size={20} /></div> :
+                                <div className="flex -space-x-2 overflow-hidden">{types.map((typ, idx) => { const Icon = ANIMAL_ICONS[typ] || AlertTriangle; return (<div key={idx} className={`relative z-${10-idx} p-2 rounded-full border-2 border-white dark:border-slate-800 ${iconBg} ${iconColor}`}><Icon size={18} /></div>); })}</div>}
+                                <div>
+                                    <h4 className={`font-bold text-slate-800 dark:text-white text-lg leading-none ${lang!=='en'?'font-si':''}`}>{req.city ? `${req.city}, ` : ''}{districtLabel} <span className="text-sm font-normal text-slate-500 dark:text-slate-400 ml-2">({isTeam ? 'Team' : (isBlood ? 'Donor' : (isLost ? 'Lost' : req.count))})</span></h4>
+                                    <div className="flex items-center mt-1 gap-2">
+                                        <p className="text-xs text-slate-400 dark:text-slate-500 flex items-center"><Clock size={12} className="mr-1" />{req.timestamp?.seconds ? new Date(req.timestamp.seconds*1000).toLocaleString() : 'Just now'}</p>
+                                        <button onClick={copyId} className="text-[10px] bg-slate-100 dark:bg-slate-700 text-slate-500 px-1.5 py-0.5 rounded flex items-center hover:bg-slate-200"><Copy size={10} className="mr-1"/> #{req.id.substring(0,6)}</button>
+                                    </div>
+                                </div>
+                            </div>
+                            {!isModal && <div className="flex gap-2">
+                                <button onClick={(e)=>{e.stopPropagation(); onEdit(req)}} className="p-1.5 text-slate-400 hover:text-blue-600 bg-white dark:bg-slate-900 rounded border border-slate-200 dark:border-slate-700"><Edit size={16}/></button>
+                                <button onClick={(e)=>{e.stopPropagation(); onDelete(req.id)}} className="p-1.5 text-slate-400 hover:text-red-600 bg-white dark:bg-slate-900 rounded border border-slate-200 dark:border-slate-700"><Trash2 size={16}/></button>
+                            </div>}
+                        </div>
+                        
+                        <div className="space-y-2 mb-4">
+                            <div className="flex items-start text-sm"><MapPin size={16} className="text-slate-400 dark:text-slate-500 mt-0.5 mr-2 flex-shrink-0" /><span className="text-slate-700 dark:text-slate-300 font-medium">{req.address}</span></div>
+                            {!isTeam && !isBlood && !isLost && <div className="flex items-start text-sm"><Activity size={16} className="text-slate-400 dark:text-slate-500 mt-0.5 mr-2 flex-shrink-0" /><span className="text-slate-700 dark:text-slate-300 font-bold">{emergLabel}</span></div>}
+                            {req.description && <div className="bg-white dark:bg-slate-900 bg-opacity-60 p-2 rounded text-sm text-slate-600 dark:text-slate-400 italic border border-slate-100 dark:border-slate-700 mt-2">"{req.description}"</div>}
+                        </div>
+
+                        <div className="flex flex-wrap gap-2 mb-4" onClick={(e) => e.stopPropagation()}>
+                            {mapLink && <a href={mapLink} target="_blank" className="flex items-center space-x-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-blue-700 dark:text-blue-400 px-3 py-1.5 rounded-lg text-xs font-bold hover:bg-blue-50 dark:hover:bg-slate-800"><MapIcon size={14} /> <span>{t.buttons.gmaps}</span></a>}
+                            {req.manualLocationUrl && <a href={req.manualLocationUrl} target="_blank" className="flex items-center space-x-1 bg-purple-100 text-purple-700 px-3 py-1.5 rounded-lg text-xs font-bold hover:bg-purple-200"><ExternalLink size={14} /> <span>{t.buttons.linkMap}</span></a>}
+                            {req.facebookUrl && <a href={req.facebookUrl} target="_blank" className="flex items-center space-x-1 bg-blue-600 text-white px-3 py-1.5 rounded-lg text-xs font-bold hover:bg-blue-700"><Facebook size={14} /> <span>{t.buttons.fbBtn}</span></a>}
+                            {isModal && childCount > 0 && <div className="flex items-center space-x-1 bg-red-100 text-red-700 px-3 py-1.5 rounded-lg text-xs font-bold"><LinkIcon size={14} /> <span>{childCount} Linked Reports</span></div>}
+                        </div>
+
+                        <div className="border-t border-slate-200 dark:border-slate-700 pt-3">
+                            <span className="text-xs text-slate-400 dark:text-slate-500 uppercase font-bold block mb-2">Contact: {req.name}</span>
+                            <div className="space-y-2" onClick={(e) => e.stopPropagation()}>{phones.map((p, i) => (<div key={i} className="flex items-center justify-between bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-700 p-2 rounded-lg"><a href={`tel:${p}`} className="text-sm font-mono font-bold text-slate-700 dark:text-slate-300 flex items-center"><Phone size={14} className="mr-2" /> {p}</a><a href={getWaLink(p)} target="_blank" className="bg-green-100 dark:bg-green-900 text-green-700 dark:text-green-300 p-1.5 rounded-full hover:bg-green-200 dark:hover:bg-green-800"><MessageCircle size={16} /></a></div>))}</div>
+                        </div>
+                        
+                        {!isModal && <button onClick={() => isModal ? null : onStatusUpdate(req.id, 'resolved')} className="w-full mt-4 bg-purple-600 hover:bg-purple-700 text-white font-bold py-2 px-4 rounded-lg flex items-center justify-center space-x-2 transition-colors shadow-sm active:scale-95 hidden"><Share2 size={18} /><span>{t.buttons.viewInfo}</span></button>}
+                        
+                         {/* Use Share button style for View Info in feed */}
+                         {!isModal && <button className="w-full mt-4 bg-purple-600 hover:bg-purple-700 text-white font-bold py-2 px-4 rounded-lg flex items-center justify-center space-x-2 transition-colors shadow-sm active:scale-95"><Info size={18} /><span>{t.buttons.viewInfo}</span></button>}
+
+                        {isModal && <button onClick={handleShare} className="w-full mt-4 bg-purple-600 hover:bg-purple-700 text-white font-bold py-2 px-4 rounded-lg flex items-center justify-center space-x-2 transition-colors shadow-sm active:scale-95"><Share2 size={18} /><span>{t.buttons.share}</span></button>}
+
+                        {/* NEW: Share button in the feed (Main View) */}
+                        {!isModal && <button onClick={handleShare} className="w-full mt-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2 px-4 rounded-lg flex items-center justify-center space-x-2 transition-colors shadow-sm active:scale-95"><Share2 size={18} /><span>{t.buttons.share}</span></button>}
+                        
+                        <div className="flex items-center justify-end pt-3 mt-2 border-t border-slate-200 dark:border-slate-700">
+                            <div className="flex items-center gap-2">
+                                {isTeam ? (
+                                     <div className="px-2 py-1 rounded text-xs font-bold uppercase bg-blue-100 dark:bg-blue-900 text-blue-800 dark:text-blue-300">{t.status.team}</div>
+                                ) : isBlood ? (
+                                     <div className="px-2 py-1 rounded text-xs font-bold uppercase bg-rose-100 dark:bg-rose-900 text-rose-800 dark:text-rose-300">{t.status.blood}</div>
+                                ) : isLost ? (
+                                     <div className="px-2 py-1 rounded text-xs font-bold uppercase bg-amber-100 dark:bg-amber-900 text-amber-800 dark:text-amber-300">{t.status.lost}</div>
+                                ) : (
+                                     <div className={`px-2 py-1 rounded text-xs font-bold uppercase ${isResolved ? 'bg-green-100 dark:bg-green-900 text-green-800 dark:text-green-300' : 'bg-red-600 text-white'}`}>
+                                         {isResolved ? t.status.rescued : t.status.sos}
+                                     </div>
+                                )}
+                                
+                                {!isTeam && !isBlood && !isLost && !isModal && (
+                                    isResolved ? (
+                                        <button 
+                                            onClick={(e) => {e.stopPropagation(); onStatusUpdate(req.id, 'pending')}} 
+                                            className="bg-amber-500 hover:bg-amber-600 text-white px-3 py-2 rounded-lg text-sm font-medium transition-colors flex items-center shadow-sm"
+                                            title={t.status.markSos}
+                                        >
+                                            <AlertTriangle size={16} className="mr-1" />{t.status.markSos}
+                                        </button>
+                                    ) : (
+                                        <button 
+                                            onClick={(e) => {e.stopPropagation(); onStatusUpdate(req.id, 'resolved')}} 
+                                            className="bg-green-500 hover:bg-green-600 text-white px-3 py-2 rounded-lg text-sm font-medium transition-colors flex items-center shadow-sm"
+                                            title={t.status.markSafe}
+                                        >
+                                            <CheckCircle size={16} className="mr-1" />{t.status.markSafe}
+                                        </button>
+                                    )
+                                )}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        const App = () => {
+            // ... existing App state and useEffects ...
+            const [user, setUser] = useState(null);
+            const [activeTab, setActiveTab] = useState('report');
+            const [requests, setRequests] = useState([]);
+            const [loading, setLoading] = useState(true);
+            const [isSubmitting, setIsSubmitting] = useState(false);
+            const [filter, setFilter] = useState('all');
+            // NEW: status filter state
+            const [statusFilter, setStatusFilter] = useState('pending'); // Default to Pending
+            const [searchTerm, setSearchTerm] = useState('');
+            const [lang, setLang] = useState('en');
+            const [darkMode, setDarkMode] = useState(false); 
+            const [editData, setEditData] = useState(null);
+            const [logoUrl, setLogoUrl] = useState('');
+            const [selectedRequest, setSelectedRequest] = useState(null);
+            const [provinceFilter, setProvinceFilter] = useState('all'); // New Province Filter
+            const [animalCatFilter, setAnimalCatFilter] = useState('all'); // New Animal Category Filter
+            const t = TRANSLATIONS[lang];
+
+            // Dark Mode Effect
+            useEffect(() => {
+                if (darkMode) {
+                    document.documentElement.classList.add('dark');
+                } else {
+                    document.documentElement.classList.remove('dark');
+                }
+            }, [darkMode]);
+
+            useEffect(() => {
+                const initAuth = async () => { try { await signInAnonymously(auth); } catch (error) { console.error("Auth Error:", error); } };
+                initAuth(); const unsubscribe = onAuthStateChanged(auth, setUser); return () => unsubscribe();
+            }, []);
+
+            useEffect(() => {
+                if (!user) return;
+                const q = collection(db, 'artifacts', appId, 'public', 'data', 'rescue_requests');
+                const unsubscribe = onSnapshot(q, (snapshot) => {
+                    const data = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+                    // Sort by timestamp desc
+                    data.sort((a, b) => (b.timestamp?.seconds || 0) - (a.timestamp?.seconds || 0));
+                    setRequests(data); setLoading(false);
+                });
+                getDownloadURL(ref(storage, 'ba.jpg')).then(setLogoUrl).catch(e => console.log("Logo fail:", e));
+                return () => unsubscribe();
+            }, [user]);
+
+            // Group Data Logic
+            const { rootRequests, childMap } = useMemo(() => {
+                const root = [];
+                const map = {};
+                
+                requests.forEach(req => {
+                    // Smart Relinking: If A -> B, but B -> C, then remap A -> C.
+                    let effectiveParentId = req.parentId;
+                    if (effectiveParentId) {
+                        const parent = requests.find(r => r.id === effectiveParentId);
+                        if (parent && parent.parentId) {
+                            effectiveParentId = parent.parentId; // Repoint to grandparent (root)
+                        }
+                    }
+
+                    if (effectiveParentId && effectiveParentId !== req.id) {
+                         if (!map[effectiveParentId]) map[effectiveParentId] = [];
+                         map[effectiveParentId].push(req);
+                    } else {
+                        root.push(req);
+                    }
+                });
+                
+                // Sort Roots: Highest Priority (Most Children) First, then Newest
+                root.sort((a, b) => {
+                    const countA = map[a.id] ? map[a.id].length : 0;
+                    const countB = map[b.id] ? map[b.id].length : 0;
+                    if (countA !== countB) return countB - countA; // Most merged first
+                    return (b.timestamp?.seconds || 0) - (a.timestamp?.seconds || 0); // Then newest
+                });
+
+                return { rootRequests: root, childMap: map };
+            }, [requests]);
+
+            const checkAdminActions = () => { alert(t.prompts.adminDisabled); return false; };
+            const handleSubmitRequest = async (formData) => { if (!user || (editData && !checkAdminActions())) return; setIsSubmitting(true); try { if (editData) { await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'rescue_requests', editData.id), { ...formData, updatedAt: serverTimestamp() }); alert("Updated!"); setEditData(null); setActiveTab('feed'); } else { await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'rescue_requests'), { ...formData, userId: user.uid, status: 'pending', timestamp: serverTimestamp() }); alert("SOS Sent!"); setActiveTab('feed'); } } catch (error) { console.error("Error:", error); alert("Failed."); } finally { setIsSubmitting(false); } };
+            
+            // REFACTORED: General Status Update Handler for Toggle
+            const handleStatusUpdate = async (docId, newStatus) => {
+                if (!user) return;
+                if (!checkAdminActions()) return;
+                try {
+                    await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'rescue_requests', docId), {
+                        status: newStatus,
+                        resolvedBy: user.uid,
+                        resolvedAt: serverTimestamp()
+                    });
+                } catch (error) { alert("Could not update."); }
+            };
+
+            const handleMarkResolved = (docId) => handleStatusUpdate(docId, 'resolved');
+
+            const handleDelete = async (docId) => { if (!user || !checkAdminActions() || !confirm(t.prompts.deleteConfirm)) return; try { await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'rescue_requests', docId)); } catch (error) { alert("Failed."); } };
+            const handleEdit = (req) => { if (!checkAdminActions()) return; setEditData(req); setActiveTab('report'); window.scrollTo({ top: 0, behavior: 'smooth' }); };
+            
+            const handleUnlink = async (childId) => {
+                if (!checkAdminActions()) return;
+                try {
+                    await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'rescue_requests', childId), { parentId: '' });
+                    alert("Unlinked successfully!");
+                } catch(e) { alert("Failed to unlink."); }
+            };
+
+            // REFACTORED: Separation of logic ensures filters don't conflict
+            
+            // 1. Base Filter (District, Province, Animal Category + Search) - Applied to BOTH lists
+            const baseFilteredData = useMemo(() => {
+                let data = rootRequests;
+
+                // District Filter
+                if (filter !== 'all') {
+                    data = data.filter(r => r.district === filter);
+                }
+
+                // Province Filter
+                if (provinceFilter !== 'all') {
+                    data = data.filter(r => {
+                         const p = PROVINCES[provinceFilter];
+                         return p && p.includes(r.district);
+                    });
+                }
+
+                // Animal Category Filter
+                if (animalCatFilter !== 'all') {
+                    const targetAnimals = ANIMAL_CATEGORIES[animalCatFilter]; // e.g., ['dog','cat']
+                    data = data.filter(r => {
+                        const reqAnimals = r.animalTypes || (r.animalType ? [r.animalType] : []);
+                        // Check if ANY of the request's animals match ANY of the category's animals
+                        return reqAnimals.some(a => targetAnimals.includes(a));
+                    });
+                }
+
+                // Search Filter
+                if (searchTerm) {
+                    const lower = searchTerm.toLowerCase();
+                    data = data.filter(r => 
+                        r.name?.toLowerCase().includes(lower) ||
+                        r.city?.toLowerCase().includes(lower) ||
+                        r.address?.toLowerCase().includes(lower) ||
+                        (r.phones && r.phones.some(p => p.includes(lower))) ||
+                        r.phone?.includes(lower)
+                    );
+                }
+                return data;
+            }, [rootRequests, filter, provinceFilter, animalCatFilter, searchTerm]);
+
+            // 2. Feed List (SOS Only + Status Filter)
+            const feedList = useMemo(() => {
+                // Only non-teams, non-blood, non-lost
+                let data = baseFilteredData.filter(r => !r.type || r.type === 'sos');
+                
+                // Apply Status Filter
+                if (statusFilter === 'pending') {
+                    data = data.filter(r => r.status !== 'resolved');
+                } else if (statusFilter === 'resolved') {
+                    data = data.filter(r => r.status === 'resolved');
+                }
+                // 'all' returns both pending and resolved
+                return data;
+            }, [baseFilteredData, statusFilter]);
+
+            // 3. Team List
+            const teamList = useMemo(() => baseFilteredData.filter(r => r.type === 'team'), [baseFilteredData]);
+            
+            // 4. Blood List
+            const bloodList = useMemo(() => baseFilteredData.filter(r => r.type === 'blood'), [baseFilteredData]);
+            
+            // 5. Lost List
+            const lostList = useMemo(() => baseFilteredData.filter(r => r.type === 'lost'), [baseFilteredData]);
+
+            // 6. Actions List (Resolved SOS Only)
+            const actionsList = useMemo(() => {
+                return baseFilteredData.filter(r => r.status === 'resolved' && (!r.type || r.type === 'sos'));
+            }, [baseFilteredData]);
+
+
+            const handleCardClick = (req) => {
+                setSelectedRequest(req);
+            };
+
+            if (!user && loading) return <LoadingSpinner />;
+
+            return (
+                <div className={`min-h-screen bg-slate-100 dark:bg-slate-900 font-sans text-slate-900 dark:text-white ${lang === 'si' ? 'font-si' : lang === 'ta' ? 'font-ta' : ''}`}>
+                    <Header activeTab={activeTab} setActiveTab={setActiveTab} lang={lang} setLang={setLang} darkMode={darkMode} setDarkMode={setDarkMode} />
+                    <main className="max-w-3xl mx-auto px-4 py-6">
+                        {activeTab === 'report' && (<div className="max-w-xl mx-auto animate-in">{!editData && <div className="bg-yellow-50 dark:bg-yellow-900/30 border-l-4 border-yellow-400 p-4 mb-6 rounded-r shadow-sm flex"><div className="ml-3 text-sm text-yellow-700 dark:text-yellow-300"><strong>{t.urgent}</strong></div></div>}<RequestForm user={user} onSubmit={handleSubmitRequest} isSubmitting={isSubmitting} lang={lang} editData={editData} onCancelEdit={() => { setEditData(null); }} requests={requests} /></div>)}
+                        
+                        {activeTab === 'feed' && (
+                            <div className="animate-in">
+                                <div className="flex flex-col gap-3 mb-4">
+                                    <div className="flex justify-between items-center">
+                                        <h2 className="text-2xl font-bold text-slate-800 dark:text-white">{t.tabs.feed}</h2>
+                                    </div>
+
+                                    {/* Filters Row 1: Status Buttons */}
+                                    <div className="flex p-1 bg-slate-200 dark:bg-slate-800 rounded-lg">
+                                        <button onClick={() => setStatusFilter('all')} className={`flex-1 py-1.5 text-xs font-bold rounded-md transition-all ${statusFilter === 'all' ? 'bg-white dark:bg-slate-600 shadow text-slate-800 dark:text-white' : 'text-slate-500 dark:text-slate-400'}`}>{t.filters.all}</button>
+                                        <button onClick={() => setStatusFilter('pending')} className={`flex-1 py-1.5 text-xs font-bold rounded-md transition-all ${statusFilter === 'pending' ? 'bg-red-500 text-white shadow' : 'text-slate-500 dark:text-slate-400'}`}>{t.filters.pending}</button>
+                                        <button onClick={() => setStatusFilter('resolved')} className={`flex-1 py-1.5 text-xs font-bold rounded-md transition-all ${statusFilter === 'resolved' ? 'bg-green-500 text-white shadow' : 'text-slate-500 dark:text-slate-400'}`}>{t.filters.resolved}</button>
+                                    </div>
+
+                                    {/* Filters Row 2: Dropdowns */}
+                                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                                         <select className="bg-white dark:bg-slate-800 text-slate-900 dark:text-white border border-slate-300 dark:border-slate-600 rounded-lg p-2 text-xs" value={provinceFilter} onChange={(e) => {setProvinceFilter(e.target.value); setFilter('all'); /* Reset district if province changes */}}>
+                                            <option value="all">{t.filters.province}: All</option>
+                                            {Object.keys(PROVINCES).map(p => <option key={p} value={p}>{p}</option>)}
+                                        </select>
+
+                                        <select className="bg-white dark:bg-slate-800 text-slate-900 dark:text-white border border-slate-300 dark:border-slate-600 rounded-lg p-2 text-xs" value={filter} onChange={(e) => setFilter(e.target.value)}>
+                                            <option value="all">{t.filters.district}: All</option>
+                                            <optgroup label={t.filters.district}>
+                                                {/* Show only districts in selected province, or all if no province selected */}
+                                                {(provinceFilter === 'all' ? DISTRICTS_LIST : PROVINCES[provinceFilter]).map(dKey => <option key={dKey} value={dKey}>{t.districts[dKey] || dKey}</option>)}
+                                            </optgroup>
+                                        </select>
+
+                                        <select className="bg-white dark:bg-slate-800 text-slate-900 dark:text-white border border-slate-300 dark:border-slate-600 rounded-lg p-2 text-xs col-span-2 sm:col-span-1" value={animalCatFilter} onChange={(e) => setAnimalCatFilter(e.target.value)}>
+                                            <option value="all">{t.filters.animalCat}: All</option>
+                                            <option value="domestic">{t.filters.catDomestic}</option>
+                                            <option value="farm">{t.filters.catFarm}</option>
+                                            <option value="wild">{t.filters.catWild}</option>
+                                        </select>
+                                    </div>
+
+                                    <div className="relative">
+                                        <Search className="absolute left-3 top-2.5 text-slate-400" size={18} />
+                                        <input type="text" placeholder={t.filters.search} className="w-full pl-10 p-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 focus:ring-2 focus:ring-blue-500 outline-none text-slate-900 dark:text-white" value={searchTerm} onChange={e => setSearchTerm(e.target.value)} />
+                                    </div>
+                                </div>
+                                
+                                {loading ? <LoadingSpinner /> : feedList.length === 0 ? (<div className="text-center py-12 bg-white dark:bg-slate-800 rounded-xl border border-dashed border-slate-300 dark:border-slate-700"><Heart className="mx-auto h-12 w-12 text-slate-300 dark:text-slate-600 mb-3" /><p className="text-slate-500 dark:text-slate-400">{t.empty.noData}</p></div>) : (
+                                    <div className="space-y-4">
+                                        {feedList.map(req => (
+                                            <div key={req.id} onClick={() => handleCardClick(req)}>
+                                                <RequestCard 
+                                                    req={req} 
+                                                    onStatusUpdate={handleStatusUpdate} 
+                                                    onEdit={handleEdit} 
+                                                    onDelete={handleDelete} 
+                                                    lang={lang} 
+                                                    childCount={childMap[req.id]?.length || 0}
+                                                />
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+                        )}
+                        
+                        {activeTab === 'teams' && (
+                             <div className="animate-in">
+                                 <div className="flex flex-col gap-3 mb-4">
+                                    <h2 className="text-2xl font-bold text-slate-800 dark:text-white">{t.filters.teams}</h2>
+                                    <div className="flex gap-2">
+                                        <div className="relative flex-1">
+                                            <Search className="absolute left-3 top-2.5 text-slate-400" size={18} />
+                                            <input type="text" placeholder={t.filters.search} className="w-full pl-10 p-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 focus:ring-2 focus:ring-blue-500 outline-none text-slate-900 dark:text-white" value={searchTerm} onChange={e => setSearchTerm(e.target.value)} />
+                                        </div>
+                                        <select className="bg-white dark:bg-slate-800 text-slate-900 dark:text-white border border-slate-300 dark:border-slate-600 rounded-lg p-2 text-sm w-1/3" value={filter} onChange={(e) => setFilter(e.target.value)}>
+                                            <option value="all">All Areas</option>
+                                            <optgroup label={t.filters.district}>{DISTRICTS_LIST.map(dKey => <option key={dKey} value={dKey}>{t.districts[dKey] || dKey}</option>)}</optgroup>
+                                        </select>
+                                    </div>
+                                 </div>
+
+                                 {teamList.length === 0 ? (<div className="text-center py-12 bg-white dark:bg-slate-800 rounded-xl border border-dashed border-slate-300 dark:border-slate-700"><Shield className="mx-auto h-12 w-12 text-blue-300 dark:text-blue-600 mb-3" /><p className="text-slate-500 dark:text-slate-400">No teams found.</p></div>) : (
+                                     <div className="space-y-4">
+                                         {teamList.map(req => (
+                                             <div key={req.id} onClick={() => handleCardClick(req)}>
+                                                 <RequestCard key={req.id} req={req} onStatusUpdate={handleStatusUpdate} onEdit={handleEdit} onDelete={handleDelete} lang={lang} />
+                                             </div>
+                                         ))}
+                                     </div>
+                                 )}
+                             </div>
+                        )}
+
+                        {activeTab === 'blood' && (
+                             <div className="animate-in">
+                                 <h2 className="text-2xl font-bold text-slate-800 dark:text-white mb-4">{t.filters.blood}</h2>
+                                 {bloodList.length === 0 ? (<div className="text-center py-12 bg-white dark:bg-slate-800 rounded-xl border border-dashed border-slate-300 dark:border-slate-700"><Droplet className="mx-auto h-12 w-12 text-rose-300 dark:text-rose-600 mb-3" /><p className="text-slate-500 dark:text-slate-400">No donors found.</p></div>) : (
+                                     <div className="space-y-4">
+                                         {bloodList.map(req => (
+                                             <div key={req.id} onClick={() => handleCardClick(req)}>
+                                                 <RequestCard key={req.id} req={req} onStatusUpdate={handleStatusUpdate} onEdit={handleEdit} onDelete={handleDelete} lang={lang} />
+                                             </div>
+                                         ))}
+                                     </div>
+                                 )}
+                             </div>
+                        )}
+
+                        {activeTab === 'lost' && (
+                             <div className="animate-in">
+                                 <h2 className="text-2xl font-bold text-slate-800 dark:text-white mb-4">{t.filters.lost}</h2>
+                                 {lostList.length === 0 ? (<div className="text-center py-12 bg-white dark:bg-slate-800 rounded-xl border border-dashed border-slate-300 dark:border-slate-700"><HelpCircle className="mx-auto h-12 w-12 text-amber-300 dark:text-amber-600 mb-3" /><p className="text-slate-500 dark:text-slate-400">No lost dogs reported.</p></div>) : (
+                                     <div className="space-y-4">
+                                         {lostList.map(req => (
+                                             <div key={req.id} onClick={() => handleCardClick(req)}>
+                                                 <RequestCard key={req.id} req={req} onStatusUpdate={handleStatusUpdate} onEdit={handleEdit} onDelete={handleDelete} lang={lang} />
+                                             </div>
+                                         ))}
+                                     </div>
+                                 )}
+                             </div>
+                        )}
+                        
+                        {activeTab === 'map' && <GoogleMapComponent requests={rootRequests} lang={lang} onMarkerClick={setSelectedRequest} darkMode={darkMode} />}
+                        
+                        {activeTab === 'actions' && (
+                            <div className="animate-in">
+                                <h2 className="text-2xl font-bold text-slate-800 dark:text-white mb-4">{t.actionsTitle}</h2>
+                                <div className="mb-4 relative">
+                                    <Search className="absolute left-3 top-2.5 text-slate-400" size={18} />
+                                    <input type="text" placeholder={t.filters.search} className="w-full pl-10 p-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-white" value={searchTerm} onChange={e => setSearchTerm(e.target.value)} />
+                                </div>
+                                {actionsList.length === 0 ? (
+                                    <div className="text-center py-12 bg-white dark:bg-slate-800 rounded-xl border border-dashed border-slate-300 dark:border-slate-700"><CheckCircle className="mx-auto h-12 w-12 text-slate-300 dark:text-slate-600 mb-3" /><p className="text-slate-500 dark:text-slate-400">No actions taken yet.</p></div>
+                                ) : (
+                                    <div className="space-y-4">
+                                        {actionsList.map(req => (
+                                            <RequestCard key={req.id} req={req} onStatusUpdate={handleStatusUpdate} onEdit={handleEdit} onDelete={handleDelete} lang={lang} />
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+                        )}
+                        
+                        {activeTab === 'analysis' && <AnalysisDashboard requests={requests} lang={lang} />}
+                        
+                        <footer className="mt-12 py-8 border-t border-slate-200 dark:border-slate-800 text-center animate-in"><div className="flex flex-col items-center justify-center mb-3"><p className="text-[10px] text-slate-400 uppercase tracking-widest font-bold mb-2">Powered By</p>{logoUrl && <img src={logoUrl} alt="Baw Baw Animal Welfare" className="h-20 w-auto object-contain mb-2 rounded-xl shadow-sm" />}<p className="font-bold text-slate-800 dark:text-slate-200 text-sm mt-1">Baw Baw Animal Welfare</p></div><div className="inline-block bg-white dark:bg-slate-800 px-4 py-2 rounded-full border border-slate-200 dark:border-slate-700 shadow-sm mt-2"><p className="text-xs text-slate-500 dark:text-slate-400 flex items-center justify-center gap-1"><span>Technical Support: </span><a href="https://wa.me/94716757228" target="_blank" className="font-bold text-green-600 hover:text-green-700 hover:underline flex items-center"><MessageCircle size={14} className="mr-1" />+94 71 675 7228</a></p></div></footer>
+                        
+                        {/* Map Popup Modal */}
+                        {selectedRequest && (
+                            <RequestModal 
+                                req={selectedRequest} 
+                                onClose={() => setSelectedRequest(null)} 
+                                t={t} 
+                                onEdit={handleEdit} 
+                                onDelete={handleDelete} 
+                                onMarkResolved={handleMarkResolved} // Kept for legacy prop drill, but RequestCard uses onStatusUpdate
+                                onStatusUpdate={handleStatusUpdate}
+                                onUnlink={handleUnlink}
+                                childRequests={childMap[selectedRequest.id]} 
+                            />
+                        )}
+                    </main>
+                </div>
+            );
+        };
+
+        const root = createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
